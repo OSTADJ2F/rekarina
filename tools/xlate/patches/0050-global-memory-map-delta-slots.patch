@@ -1,0 +1,243 @@
+The index of the memory pool table gives the delta itself. Its slots (runtime vk_exec_draw.c gmem_snapshot_build) are two
+words, one per 2 MiB chunk and, for a chunk several pools share, one per 4 KiB page: the delta's low word, then the entry
+(for the write log) and the delta's high word. A raw global memory access (GlobalToStorage.TryGenerateRawStorageOp) reads
+its slot and then its data: the entry's record and its bounds check are gone from the chain (chunk word, page word,
+record, data). The host gives a slot only to a page that lies whole in one pool. The shared lookup of patch 0049 returns
+the slot (its high word through an out argument) and each access of the pointer passes both words to its helper.
+
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/GlobalToStorage.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/GlobalToStorage.cs
+@@ -171,7 +171,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             public readonly HashSet<int> RawFunctionIds = [];
+             public int RawLookupFunctionId = -1;
+             public readonly Dictionary<(Instruction, StorageKind), int> RawEntryFunctionIds = [];
+-            public readonly Dictionary<(BasicBlock, Operand, Operand), Operand> RawGroupEntries = [];
++            public readonly Dictionary<(BasicBlock, Operand, Operand), (Operand, Operand)> RawGroupEntries = [];
+ 
+             public bool TryGetMemoryTargetCb(LsMemoryType type, Operand baseOffset, int constOffset, out SearchResult result)
+             {
+@@ -402,7 +402,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                 // TOTK: a raw access whose pointer other accesses of the block share takes the entry looked up once for
+                 // that pointer (TryGetRawGroupEntry).
+                 if (gtsContext.RawFunctionIds.Contains(functionId) &&
+-                    TryGetRawGroupEntry(gtsContext, resourceManager, gpuAccessor, block, node, operation, out Operand entry, out int entryFunctionId))
++                    TryGetRawGroupEntry(gtsContext, resourceManager, gpuAccessor, block, node, operation, out (Operand, Operand) entry, out int entryFunctionId))
+                 {
+                     return GenerateCallStorageOp(node, operation, null, entryFunctionId, entry);
+                 }
+@@ -418,8 +418,8 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+         // 5a7ed361cfb0acde spent 95% of its sampled time in the lookup). The accesses of a block whose low word is the
+         // same value plus 0 to 15 and whose high word is the same value before that addition's carry (SplitRawHigh) now
+         // share one lookup of the pointer itself,
+-        // made before the first of them: a call of the lookup helper that returns the entry, which each access passes to
+-        // a variant of the raw helper that loads the entry's record and the data only. A 16-byte range from an aligned
++        // made before the first of them: a call of the lookup helper that returns the address's slot (patch 0050: the
++        // delta and the entry), which each access passes to a variant of the raw helper that loads the data only. A 16-byte range from an aligned
+         // pointer lies in one pool (pools are whole pages); an access the entry does not hold reads 0 and writes
+         // nothing, as one in no pool does. A pointer used once keeps the stock helper.
+         private const int RawGroupReach = 16;
+@@ -491,10 +491,10 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             BasicBlock block,
+             LinkedListNode<INode> node,
+             Operation operation,
+-            out Operand entry,
++            out (Operand, Operand) entry,
+             out int entryFunctionId)
+         {
+-            entry = null;
++            entry = default;
+             entryFunctionId = -1;
+ 
+             Operand pointer = GetRawGroupKey(operation, out Operand addrHigh, out int constOffset);
+@@ -529,8 +529,8 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     return false;
+                 }
+ 
+-                entry = Local();
+-                node.List.AddBefore(node, new Operation(Instruction.Call, entry, [Const(gtsContext.RawLookupFunctionId), pointer, addrHigh]));
++                entry = (Local(), Local());
++                node.List.AddBefore(node, new Operation(Instruction.Call, 0, entry.Item1, [Const(gtsContext.RawLookupFunctionId), pointer, addrHigh, entry.Item2]));
+                 gtsContext.RawGroupEntries.Add(key, entry);
+             }
+ 
+@@ -608,22 +608,24 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             return newNode;
+         }
+ 
+-        private static LinkedListNode<INode> GenerateCallStorageOp(LinkedListNode<INode> node, Operation operation, Operand offset, int functionId, Operand rawEntry = null)
++        private static LinkedListNode<INode> GenerateCallStorageOp(LinkedListNode<INode> node, Operation operation, Operand offset, int functionId, (Operand, Operand) rawSlot = default)
+         {
+             // Generate call to a helper function that will perform the storage buffer operation.
+ 
+-            // TOTK: a raw helper that takes a looked-up entry (TryGetRawGroupEntry) gets it after the 64-bit address.
+-            if (rawEntry != null)
++            // TOTK: a raw helper that takes a looked-up slot (TryGetRawGroupEntry) gets its two words after the 64-bit
++            // address.
++            if (rawSlot.Item1 != null)
+             {
+-                Operand[] rawSources = new Operand[operation.SourcesCount + 2];
++                Operand[] rawSources = new Operand[operation.SourcesCount + 3];
+                 rawSources[0] = Const(functionId);
+                 rawSources[1] = operation.GetSource(0);
+                 rawSources[2] = operation.GetSource(1);
+-                rawSources[3] = rawEntry;
++                rawSources[3] = rawSlot.Item1;
++                rawSources[4] = rawSlot.Item2;
+ 
+                 for (int srcIndex = 2; srcIndex < operation.SourcesCount; srcIndex++)
+                 {
+-                    rawSources[srcIndex + 2] = operation.GetSource(srcIndex);
++                    rawSources[srcIndex + 3] = operation.GetSource(srcIndex);
+                 }
+ 
+                 Operand rawReturn = operation.Dest != null ? Local() : null;
+@@ -988,9 +990,13 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+         // The host's index of the table (vk_exec_draw.c gmem_snapshot), after the entries in the same buffer, in words: a
+         // word per 2 MiB chunk below 2^40, then 512-word page tables for the chunks several entries share
+         private const int GmemL1Base = (1 << GmemMapLog2) * GmemMapEntryWords;
+-        private const int GmemL1Words = 1 << (40 - GmemHintShift);
+-        private const int GmemL2Base = GmemL1Base + GmemL1Words;
+-        private const int GmemL2Words = 1 << (GmemHintShift - 12);
++        private const int GmemL1Slots = 1 << (40 - GmemHintShift);
++        private const int GmemL2Base = GmemL1Base + GmemL1Slots * 2;
++        private const int GmemL2Pages = 1 << (GmemHintShift - 12);
++        // TOTK: a slot of the index is two words (runtime vk_exec_draw.c gmem_slot): the delta's low word, then the
++        // entry in bits 17-29 and the delta's high word in bits 0-16 (signed); in a chunk slot bit 31 says that word 0
++        // names the chunk's page table instead. The host gives a page that a pool boundary cuts no slot.
++        private const int GmemSlotEntryShift = 17;
+ 
+         // nxnative: the write log is a bitmap indexed by the entry the access uses. NDVE's full-frame writes used to overflow the page hash table even in a single pool.
+         private const int GmemLogCbOffset = 1;
+@@ -1043,13 +1049,14 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                 inArgumentsCount = 3;
+             }
+ 
+-            // TOTK: the variant that takes a looked-up entry (TryGetRawGroupEntry) has it as the third argument.
++            // TOTK: the variant that takes a looked-up slot (TryGetRawGroupEntry) has its two words as the third and
++            // fourth arguments.
+             int valueArg = 2;
+ 
+             if (withEntry)
+             {
+-                inArgumentsCount++;
+-                valueArg = 3;
++                inArgumentsCount += 2;
++                valueArg = 4;
+             }
+ 
+             EmitterContext context = new();
+@@ -1062,14 +1069,24 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                 return context.Load(StorageKind.StorageBuffer, mapBinding, Const(0), context.IAdd(entry, Const(word)));
+             }
+ 
+-            Operand selected = withEntry ? Argument(2) : EmitRawLookup(context, MapWord, addrLow, addrHigh);
+-            Operand found = context.IMultiply(selected, Const(GmemMapEntryWords));
+-            Operand endLow = MapWord(found, 2);
+-            Operand endHigh = MapWord(found, 3);
++            // TOTK: the address's slot gives the entry and the delta directly (EmitRawSlot): no record, no bounds check
++            // (the host gives a slot only to a page that lies whole in one pool).
++            Operand slotLow, slotHigh;
+ 
+-            Operand inPool = context.BitwiseOr(
+-                context.ICompareLessUnsigned(addrHigh, endHigh),
+-                context.BitwiseAnd(context.ICompareEqual(addrHigh, endHigh), context.ICompareLessUnsigned(addrLow, endLow)));
++            if (withEntry)
++            {
++                slotLow = Argument(2);
++                slotHigh = Argument(3);
++            }
++            else
++            {
++                EmitRawSlot(context, MapWord, addrLow, addrHigh, out slotLow, out slotHigh);
++            }
++
++            Operand selected = context.BitwiseAnd(context.ShiftRightU32(slotHigh, Const(GmemSlotEntryShift)), Const((1 << GmemMapLog2) - 1));
++            Operand inPool = context.ICompareNotEqual(selected, Const(0));
++            Operand deltaLow = slotLow;
++            Operand deltaHigh = context.BitfieldExtractS32(slotHigh, Const(0), Const(GmemSlotEntryShift));
+ 
+             Operand lblSkip = Label();
+             context.BranchIfFalse(lblSkip, inPool);
+@@ -1083,9 +1100,9 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+             // A small integer is read or written in its 32-bit word
+             Operand wordLow = isSmall ? context.BitwiseAnd(addrLow, Const(~3)) : addrLow;
+-            Operand hostLow = context.IAdd(wordLow, MapWord(found, 4));
++            Operand hostLow = context.IAdd(wordLow, deltaLow);
+             Operand carry = context.ConditionalSelect(context.ICompareLessUnsigned(hostLow, wordLow), Const(1), Const(0));
+-            Operand hostHigh = context.IAdd(context.IAdd(addrHigh, MapWord(found, 5)), carry);
++            Operand hostHigh = context.IAdd(context.IAdd(addrHigh, deltaHigh), carry);
+ 
+             Operand resultValue = null;
+ 
+@@ -1181,32 +1198,36 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             return true;
+         }
+ 
+-        // The entry holding the address, from the host's two-level index: the chunk's word holds the entry whose range
+-        // holds the whole 2 MiB chunk, or 0x80000000 | n when several entries share it, and then word (address >> 12)
+-        // & 511 of the n-th page table holds the page's entry; 0 is none (entry 0 is empty), as is an address at or
+-        // above 2^40. It replaced a hint for whole chunks and else a binary search over the entries: 13 unrolled steps,
+-        // ~520 instructions per access, which the driver inlines at every access (OoT's foliage mesh
+-        // shaders, some 500 accesses, compiled to 1-2 MB of machine code at 255 registers), and as a loop still 13
+-        // dependent loads for each access to a pool smaller than a chunk.
+-        private static Operand EmitRawLookup(EmitterContext context, Func<Operand, int, Operand> mapWord, Operand addrLow, Operand addrHigh)
++        // The address's slot of the host's index (runtime vk_exec_draw.c gmem_snapshot_build): the 2 MiB chunk's slot,
++        // or for a chunk several pools share, slot (address >> 12) & 511 of the page table the chunk's slot names; none
++        // (the entry 0) at or above 2^40. TOTK: the slot holds the delta itself (translator patch 0050). The index used to
++        // hold entries, whose record then gave the bounds and the delta: one more load in the chain of each access
++        // (chunk word, page word, record, data), which the profile of OoT's foliage mesh shader showed waiting on most
++        // (Long Scoreboard). Before that it was a hint for whole chunks and else a binary search over the entries: 13
++        // unrolled steps, ~520 instructions per access, which the driver inlines at every access.
++        private static void EmitRawSlot(EmitterContext context, Func<Operand, int, Operand> mapWord, Operand addrLow, Operand addrHigh, out Operand slotLow, out Operand slotHigh)
+         {
+             Operand chunk = context.BitwiseOr(context.ShiftLeft(addrHigh, Const(32 - GmemHintShift)), context.ShiftRightU32(addrLow, Const(GmemHintShift)));
+-            Operand chunkWord = mapWord(context.BitwiseAnd(chunk, Const(GmemL1Words - 1)), GmemL1Base);
+-            chunkWord = context.ConditionalSelect(context.ICompareLessUnsigned(addrHigh, Const(1 << (40 - 32))), chunkWord, Const(0));
+-            Operand selected = Local();
++            Operand inIndex = context.ICompareLessUnsigned(addrHigh, Const(1 << (40 - 32)));
++            Operand chunkSlot = context.IAdd(context.IMultiply(context.BitwiseAnd(chunk, Const(GmemL1Slots - 1)), Const(2)), Const(GmemL1Base));
++            Operand chunkLow = context.ConditionalSelect(inIndex, mapWord(chunkSlot, 0), Const(0));
++            Operand chunkHigh = context.ConditionalSelect(inIndex, mapWord(chunkSlot, 1), Const(0));
++            slotLow = Local();
++            slotHigh = Local();
+             Operand lblFound = Label();
+-            context.Copy(selected, chunkWord);
+-            context.BranchIfFalse(lblFound, context.ICompareNotEqual(context.ShiftRightU32(chunkWord, Const(31)), Const(0)));
+-
+-            Operand page = context.BitwiseAnd(context.ShiftRightU32(addrLow, Const(12)), Const(GmemL2Words - 1));
+-            Operand pageTable = context.IMultiply(context.BitwiseAnd(chunkWord, Const(0x7fffffff)), Const(GmemL2Words));
+-            context.Copy(selected, mapWord(context.IAdd(pageTable, page), GmemL2Base));
++            context.Copy(slotLow, chunkLow);
++            context.Copy(slotHigh, chunkHigh);
++            context.BranchIfFalse(lblFound, context.ICompareNotEqual(context.ShiftRightU32(chunkHigh, Const(31)), Const(0)));
++
++            Operand page = context.BitwiseAnd(context.ShiftRightU32(addrLow, Const(12)), Const(GmemL2Pages - 1));
++            Operand pageSlot = context.IAdd(context.IMultiply(context.IAdd(context.IMultiply(chunkLow, Const(GmemL2Pages)), page), Const(2)), Const(GmemL2Base));
++            context.Copy(slotLow, mapWord(pageSlot, 0));
++            context.Copy(slotHigh, mapWord(pageSlot, 1));
+             context.MarkLabel(lblFound);
+-
+-            return selected;
+         }
+ 
+-        // TOTK: the shared lookup of TryGetRawGroupEntry: the entry holding the address (Argument 0 and 1), 0 for none.
++        // TOTK: the shared lookup of TryGetRawGroupEntry: the slot of the address (Argument 0 and 1), its low word
++        // returned and its high word in the out argument (Argument 2).
+         private static bool TryGenerateRawLookup(GtsContext gtsContext, ResourceManager resourceManager)
+         {
+             if (!resourceManager.TryGetStorageBufferBinding(GmemMapCbSlot, 0, write: false, out int mapBinding))
+@@ -1221,9 +1242,11 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                 return context.Load(StorageKind.StorageBuffer, mapBinding, Const(0), context.IAdd(entry, Const(word)));
+             }
+ 
+-            context.Return(EmitRawLookup(context, MapWord, Argument(0), Argument(1)));
++            EmitRawSlot(context, MapWord, Argument(0), Argument(1), out Operand slotLow, out Operand slotHigh);
++            context.Copy(Argument(2), slotHigh);
++            context.Return(slotLow);
+ 
+-            Function function = new(ControlFlowGraph.Create(context.GetOperations()).Blocks, "GmemEntryRaw", true, 2, 0);
++            Function function = new(ControlFlowGraph.Create(context.GetOperations()).Blocks, "GmemEntryRaw", true, 2, 1);
+ 
+             gtsContext.RawLookupFunctionId = gtsContext.AddHelperFunction(function);
+ 
