@@ -335,6 +335,12 @@ void vk_exec_oq_draw_lost(VkExec *ex);
 void vk_exec_oq_pass_end(VkExec *ex);
 #ifdef GAME_NS2
 void vk_exec_oq_after_pass(VkExec *ex);   // vk_exec_pass_end, after the pass: the predicate copies of its reports
+// vk_exec_xfer.c: a pass end that leaves its predicate copies to the caller's barrier pair (vk_exec_oq_defer set around
+// the pass end): the fills before the first barrier, the copies between the two
+extern int vk_exec_oq_defer;
+int vk_exec_oq_share(void);
+void vk_exec_oq_fills(VkExec *ex);
+void vk_exec_oq_copies(VkExec *ex);
 void vk_exec_cond_begin(VkExec *ex);      // around each draw, dispatch and attachment clear under a GPU condition
 void vk_exec_cond_end(VkExec *ex);
 #endif

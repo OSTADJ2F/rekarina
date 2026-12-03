@@ -1067,8 +1067,8 @@ static int pred_ready(void) {
     return 1;
 }
 
-static void pred_flush(VkExec *ex) {
-    if (!npcq) return;
+// Whether the copies wait for their queries (the comment in pred_flush).
+static int pred_wait_on(void) {
     // runs of consecutive slots into consecutive words go in one copy (the prepass's ~750 a frame are mostly one run)
     // The copy does not wait for its queries on NVIDIA's driver (REKARINA_PRED_WAIT: 0 never waits, 1 always, unset:
     // by the driver). With the WAIT bit the GPU waits for every query of the run to become available, and a query that
@@ -1089,15 +1089,27 @@ static void pred_flush(VkExec *ex) {
         rt_log("vk: predicate copies %s (REKARINA_PRED_WAIT)", pred_wait ? "wait for their queries"
                : "do not wait for their queries: an unavailable one counts as visible");
     }
+    return pred_wait;
+}
+
+// The fills of the words the queued copies write (without the WAIT bit an unavailable query keeps its 1: drawn).
+static void pred_fills(VkExec *ex) {
+    if (pred_wait_on()) return;
     for (int i = 0, j; i < npcq; i = j) {
         for (j = i + 1; j < npcq && pcq[j].q == pcq[j - 1].q + 1 && pcq[j].off == pcq[j - 1].off + 4; j++) {}
-        if (!pred_wait) {
-            vkCmdFillBuffer(ex->cb, pred_buf, pcq[i].off, 4ull * (uint32_t)(j - i), 1);
-            ex->recorded++;
-            vk_exec_barrier(ex);   // the fill before the copy into the same words
-        }
+        vkCmdFillBuffer(ex->cb, pred_buf, pcq[i].off, 4ull * (uint32_t)(j - i), 1);
+        ex->recorded++;
+    }
+}
+
+// The copies of the queued queries into their words; the caller orders them after the fills and the pass that holds the
+// queries, and the words before the conditional rendering that reads them.
+static void pred_copies(VkExec *ex) {
+    int wait = pred_wait_on();
+    for (int i = 0, j; i < npcq; i = j) {
+        for (j = i + 1; j < npcq && pcq[j].q == pcq[j - 1].q + 1 && pcq[j].off == pcq[j - 1].off + 4; j++) {}
         vkCmdCopyQueryPoolResults(ex->cb, oq_pool, pcq[i].q, (uint32_t)(j - i), pred_buf, pcq[i].off, 4,
-                                  pred_wait ? VK_QUERY_RESULT_WAIT_BIT : 0);
+                                  wait ? VK_QUERY_RESULT_WAIT_BIT : 0);
         ex->recorded++;
     }
     for (int i = 0; i < npcq; i++) {
@@ -1105,10 +1117,30 @@ static void pred_flush(VkExec *ex) {
         if (pending[k].seq == pcq[i].seq) pending[k].pred = PRED_READY;
     }
     npcq = 0;
+}
+
+static void pred_flush(VkExec *ex) {
+    if (!npcq) return;
+    pred_fills(ex);
+    if (!pred_wait_on()) vk_exec_barrier(ex);   // the fills before the copies into the same words
+    pred_copies(ex);
     vk_exec_barrier(ex);   // the words before the conditional rendering that reads them
 }
 
-void vk_exec_oq_after_pass(VkExec *ex) { pred_flush(ex); }
+// A pass that ends for a copy behind a barrier pair of its own (vk_exec_draw.c op_draw_mesh: the indirect mesh counts)
+// leaves its predicate copies to that pair: the fills before its first barrier, the copies between the two. Each
+// foliage mesh draw of the forest ended its pass this way, and the predicates' own two full barriers drained the GPU
+// twice more each time (GPU Trace with REKARINA_BARRIER_LABELS: 64 barriers a frame). REKARINA_PRED_SHARE=0: their own.
+int vk_exec_oq_defer;
+int vk_exec_oq_share(void) {
+    static int on = -1;
+    if (on < 0) on = rt_knob("PRED_SHARE", "1") != 0;
+    return on;
+}
+void vk_exec_oq_fills(VkExec *ex) { if (npcq) pred_fills(ex); }
+void vk_exec_oq_copies(VkExec *ex) { if (npcq) pred_copies(ex); }
+
+void vk_exec_oq_after_pass(VkExec *ex) { if (!vk_exec_oq_defer) pred_flush(ex); }
 
 // After a samples-passed report entered pending[k]: its predicate, when the count is exact.
 static void pred_note(VkExec *ex, unsigned k, int exact) {

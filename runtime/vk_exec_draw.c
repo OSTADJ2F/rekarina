@@ -6496,11 +6496,17 @@ static void op_draw_mesh(VkExec *ex, const p_draw_mesh *d, const p_draw_mesh_ind
     if (batch < 0) batch = rt_knob("MESH_BATCH", "1");
     if (di && batch) {
         if (!mesh_ind_find(di->ind, &ib, &io)) {
+            int share = vk_exec_oq_share() && !vk_par_worker;
+            vk_exec_oq_defer = share;   // the pass's predicate copies go behind this barrier pair (vk_exec_xfer.c)
             vk_exec_pass_end(ex);
+            vk_exec_oq_defer = 0;
             cb_res(ex);
-            vk_exec_barrier(ex);   // earlier writes of the records are visible to the copies
+            if (share) vk_exec_oq_fills(ex);
+            vk_exec_barrier(ex);   // earlier writes of the records (and the pass's queries) are visible to the copies
+            if (share) vk_exec_oq_copies(ex);
             mesh_ind_batch(ex);
-            vk_exec_barrier(ex);   // the counts are visible to the draws' indirect reads
+            vk_exec_barrier(ex);   // the counts are visible to the draws' indirect reads (and the predicates to the
+                                   // conditional rendering)
         }
         if (!mesh_ind_find(di->ind, &ib, &io))
             return warn_once(W_INDIRECT, "mesh draw arguments at %#llx are not backed or not aligned: skipped", (unsigned long long)di->ind);
