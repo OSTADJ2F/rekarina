@@ -181,14 +181,15 @@ static int skin_block(VkExec *ex, SkinFrame *f, const p_bind_buf *u, uint64_t to
     // asked of the snapshot for every draw: a block the submission itself writes between two draws is dropped from
     // it there, and the bytes kept for the first draw are not the second one's
     VkDescriptorBufferInfo snap;
+    const uint8_t *snap_bytes = NULL;
     if (!u->addr || !u->size || u->size > LIM.ubo_max || u->size > (128u * 1024u) ||
-        !vk_usnap_find(u->addr, u->size, LIM.ubo_align, &snap))
+        !vk_usnap_find_host(u->addr, u->size, LIM.ubo_align, &snap, &snap_bytes))
         return -1;
     uint32_t h = (uint32_t)(skin_mix(u->addr, u->size ^ token) >> 40) & (SKIN_SLOTS - 1);
     for (; f->block_at[h]; h = (h + 1) & (SKIN_SLOTS - 1)) {
         const SkinBlock *b = &f->b[f->block_at[h] - 1];
         if (b->addr == u->addr && b->size == u->size && b->projection_token == token) {
-            if (token && memcmp(f->bytes + b->at, vk_usnap_map() + snap.offset, 0xb0)) return -1;
+            if (token && memcmp(f->bytes + b->at, snap_bytes, 0xb0)) return -1;
             return f->block_at[h] - 1;
         }
     }
@@ -204,7 +205,7 @@ static int skin_block(VkExec *ex, SkinFrame *f, const p_bind_buf *u, uint64_t to
     f->b = mo_grow(f->b, &f->cap_b, f->nb + 1, sizeof *f->b);
     SkinBlock *b = &f->b[f->nb];
     *b = (SkinBlock){.addr = u->addr, .projection_token = token, .size = size, .at = f->used, .last = -1, .sharp_with = -1};
-    memcpy(f->bytes + b->at, vk_usnap_map() + snap.offset, size);
+    memcpy(f->bytes + b->at, snap_bytes, size);
     f->used += size;
     b->was.range = size;
     b->was_map = scratch(ex, size, &b->was.buffer, &b->was.offset);

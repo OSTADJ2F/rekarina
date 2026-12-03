@@ -366,7 +366,7 @@ uint32_t vk_exec_draw_upd_count(uint64_t fence);   // vk_exec_draw.c: inline uni
 void vk_exec_draw_upd_limit(uint32_t n);  // this thread reads only the first n of them (UINT32_MAX: all)
 uint32_t vk_usnap_update_serial(void);    // vk_usnap.c: snapshot drops by inline uniform updates so far
 void vk_usnap_view_limit(uint32_t useq);  // this chunk thread counts only those up to useq (UINT32_MAX: all)
-void vk_usnap_drop_update(uint64_t addr, uint64_t n);
+void vk_usnap_drop_update(uint64_t addr, uint64_t n, const void *data);
 void vk_tpool_slot_registered(int id);   // vk_texpool.c: vk_texture_register changed the slot (texture lock held)
 int vk_pipeline_compute_pending(void);   // vk_pipeline.c: this thread's last vk_pipeline_compute is still being built
 int vk_pipeline_stages_pending(void);    // vk_pipeline.c: this thread's last vk_pipeline_stages is still being built
@@ -383,7 +383,12 @@ void vk_usnap_refresh(void);   // a deferred wait is met: the current arena take
 void vk_mem_resync_after_wait(void);
 void vk_mem_resync_accessed(void);   // a deferred wait is met (vk_exec_xfer.c vk_exec_wait_resolve)
 int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);
-const uint8_t *vk_usnap_map(void);   // a host copy of the current arena, at the offsets vk_usnap_find gives
+// vk_usnap_find, and the host copy of the bytes it names
+int vk_usnap_find_host(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out, const uint8_t **host);
+// An inline uniform update of [addr, addr+n) as a new version of this submission's copy of its region: the bindings
+// recorded from here on read it (a stretch's chunks handed out before, the one before). 1 with buf, off the update's
+// bytes in that version, which the caller copies into the live range later; 0: not possible, the caller updates in place.
+int vk_usnap_rename(uint64_t addr, uint64_t n, const void *data, VkBuffer *buf, VkDeviceSize *off);
 int vk_usnap_poke(uint64_t addr, const void *p, uint64_t n);   // replaces bytes of this submission's copy
 const uint8_t *vk_usnap_bytes(uint64_t addr, uint64_t n);   // the copy of [addr, addr+n) as of the submit, NULL: none
 void vk_usnap_drop(uint64_t addr, uint64_t n);   // the replay makes the GPU write [addr, addr+n) of guest memory

@@ -5078,13 +5078,13 @@ static int mo_prev_block(int index, const p_bind_buf *u, VkDescriptorBufferInfo 
     uint64_t c1 = __builtin_ia32_rdtsc();
     MO.cyc[0] += c1 - c0, MO.ncyc++, MO.big += n;
     if (index >= 0 && index < 14) MO.lk[index][found ? how : MVPREV_NONE]++;
-    if (!found || !vk_usnap_find(pa, n, LIM.ubo_align, out)) return 0;
+    const uint8_t *old = NULL;
+    if (!found || !vk_usnap_find_host(pa, n, LIM.ubo_align, out, &old)) return 0;
     if (how == MVPREV_SELF) return 1;   // bound at the same address last frame: not written again
-    const uint8_t *map = vk_usnap_map(), *cur = vk_usnap_bytes(u->addr, n);
+    const uint8_t *cur = vk_usnap_bytes(u->addr, n);
     uint64_t c2 = __builtin_ia32_rdtsc();
     MO.cyc[1] += c2 - c1;
     if (!cur) return 0;
-    const uint8_t *old = map + out->offset;
     static long trust = -2;   // REKARINA_MVPREV_TRUST=<hex bank mask> (test): the copy found is taken without the check
     if (trust == -2) {
         const char *e = cfg_get("REKARINA_MVPREV_TRUST");
@@ -7301,11 +7301,61 @@ static void op_dispatch_ind(VkExec *ex, const p_dispatch_ind *d) {
     vk_probe_dispatch(ex, cs, info);   // DEBUG-PROBE
 }
 
+// Inline uniform updates made as versions of the snapshot's copy (vk_usnap_rename) whose bytes still have to reach the
+// live range: recorded behind the next full barrier (vk_exec.c barrier_to_), in the replay's order.
+#define UBP_N 1024
+static struct { VkBuffer src, dst; VkDeviceSize so, dof, n; } UBP[UBP_N];
+static int nubp;
+
+// REKARINA_UB_RENAME=0: every inline uniform update in place, between full barriers, as before.
+static int ub_rename_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        on = rt_knob("UB_RENAME", "1") != 0;
+        rt_log("vk: inline uniform updates %s", on ? "as new versions of the submission's uniform copy, the live range "
+                                                     "written at the next full barrier (REKARINA_UB_RENAME=0: in place)"
+                                                   : "in place, between full barriers (REKARINA_UB_RENAME=0)");
+    }
+    return on;
+}
+
+int vk_exec_draw_ub_pending(void) { return nubp; }
+
+// The pending updates' copies into their live ranges. The caller has just recorded a full barrier (the work before is
+// done with the old bytes) and records another after (the work after reads the new ones).
+void vk_exec_draw_ub_flush(VkExec *ex) {
+    for (int i = 0; i < nubp; i++) {
+        VkBufferCopy cp = {UBP[i].so, UBP[i].dof, UBP[i].n};
+        vkCmdCopyBuffer(ex->cb, UBP[i].src, UBP[i].dst, 1, &cp);
+    }
+    ex->recorded += nubp;
+    nubp = 0;
+}
+
 static void op_update_ub(VkExec *ex, const p_update_ub *u) {
     if (!u->size) return;
     VkMemSpan sp;
     if (!vk_mem_resolve(u->dst, u->size, &sp)) return warn_once(W_UB, "UpdateUniformBuffer to %#llx is not backed: dropped", (unsigned long long)u->dst);
     cb_res(ex);
+    // (an async compute rest's command buffer goes to another queue: its updates stay in place)
+    if (ub_rename_on() && !vk_exec_ac_value && nubp < UBP_N) {
+        VkBuffer vb;
+        VkDeviceSize vo;
+        plat_mutex_lock(&vk_par_lock);   // the snapshot's write lists, which a chunk's storage write extends
+        int renamed = vk_usnap_rename(u->dst, u->size, u->data, &vb, &vo);
+        plat_mutex_unlock(&vk_par_lock);
+        if (renamed) {
+            VK_MEM_PICK(sp);
+            plat_mutex_lock(&vk_par_lock);
+            int owned = vk_mem_gpu_wrote(&sp, u->size);
+            plat_mutex_unlock(&vk_par_lock);
+            UBP[nubp++] = (typeof(UBP[0])){vb, sp.buffer, vo, sp.offset, u->size};
+            vk_mem_count(sp.cls, VK_MUSE_GPU_WRITE, u->size);
+            note_written(ex, u->dst, u->size, owned, 0);
+            upd_note(ex, u);
+            return;
+        }
+    }
     vk_exec_barrier(ex);   // earlier draws finished with the old contents
     VkBuffer b;
     VkDeviceSize o;
@@ -7318,7 +7368,7 @@ static void op_update_ub(VkExec *ex, const p_update_ub *u) {
     // draws after this point (vk_usnap_drop_update).
     plat_mutex_lock(&vk_par_lock);
     int owned = vk_mem_gpu_wrote(&sp, u->size);
-    if (vk_exec_ub_nojoin()) vk_usnap_drop_update(u->dst, u->size);
+    if (vk_exec_ub_nojoin()) vk_usnap_drop_update(u->dst, u->size, u->data);
     else vk_usnap_drop(u->dst, u->size);
     plat_mutex_unlock(&vk_par_lock);
     ex->recorded++;

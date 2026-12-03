@@ -217,6 +217,10 @@ void vk_exec_oq_worker_close(VkExec *ex);
 // vk_exec_draw.c: forget what the command buffer being recorded has bound (pipeline, sets, dynamic state, vertex
 // buffers): the replay continues in a new one (vk_sync_split).
 void vk_exec_draw_new_cb(void);
+// vk_exec_draw.c: inline uniform updates made as versions of the uniform copy (vk_usnap_rename) whose live ranges are
+// not written yet, and their copies, recorded by barrier_to_ between two full barriers.
+int vk_exec_draw_ub_pending(void);
+void vk_exec_draw_ub_flush(VkExec *ex);
 // vk_exec_draw.c: the vertex and fragment shader of the last draw recorded into this command buffer (NULL: none yet).
 void vk_exec_draw_shaders(const GfxShader **vs, const GfxShader **fs);
 VkBuffer vk_exec_inline_buffer(VkDeviceSize size);

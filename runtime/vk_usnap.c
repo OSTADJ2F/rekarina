@@ -29,6 +29,7 @@
 #define ALIGN 256u
 #define MAX_RANGE (64u << 10)
 #define ARENA_MIN (4u << 20)
+#define RENAME_MAX (256u << 10)   // a region larger than this is updated in place (each version copies the whole region)
 #define CALL_DEPTH 16
 
 typedef struct Arena {
@@ -40,13 +41,27 @@ typedef struct Arena {
                      // map is often device memory through the BAR, written fast but read back at about a microsecond a
                      // cache line. Without DLSS nothing reads them back, and the bytes go into map in one copy.
     uint64_t size;
+    struct Ver *vers;   // the versions whose bytes this arena holds (vk_usnap_rename): freed with it
 } Arena;
+
+// A region's bytes after an inline uniform update (vk_usnap_rename): a whole copy of the region in a version arena, at
+// update serial useq, newest first. A version never changes once published: a chunk of a draw stretch walks the list
+// down to the newest one its stretch's handout saw.
+typedef struct Ver { struct Ver *prev, *all; const Arena *a; uint64_t off; uint32_t useq; } Ver;
 
 typedef struct { uint64_t lo, hi; } Rng;
 // dropped: bit 0 a GPU write in the replay's order made the copy stale; bit 1 an inline uniform update did
 // (vk_usnap_drop_update), at update serial useq: a chunk of a stretch handed out before that update still reads the copy
-typedef struct { uint64_t lo, hi, off; int dropped; uint32_t useq; } Reg;
+// ver: the newest version made by inline uniform updates, NULL: the copy taken at the submit
+typedef struct { uint64_t lo, hi, off; int dropped; uint32_t useq; Ver *ver; } Reg;
 typedef struct { uint64_t lo, hi, fence; } Wrote;
+// An inline uniform update of a submission not known to be complete, with its bytes (REKARINA_UB_RENAME): a snapshot
+// taken meanwhile copies the CPU's bytes and lays these over them, in the order the updates were recorded, so it holds
+// what the GPU's copy holds at that point of the stream. Without them, the one block OoT rewrites some forty times a
+// submission was left out of every snapshot (the previous frame's updates still in flight) and read live, so every
+// update of it went in place.
+typedef struct { uint64_t lo, hi, fence; uint8_t *data; } UpdW;
+#define UPDW_MAX 4096u   // a larger update goes into the write list (its region read live while it is in flight)
 
 static struct {
     int mode;                   // rt_knob: 0 off, 1 on, 2 ab
@@ -61,8 +76,14 @@ static struct {
     int nreg, creg;
     Wrote *wr;                  // GPU writes of submissions not known to be complete
     int nwr, cwr;
+    UpdW *uw;                   // inline uniform updates of submissions not known to be complete, in their order
+    int nuw, cuw;
+    Arena *varena, *vold;       // version arenas of this submission (vk_usnap_rename): the one filling, the full ones
+    uint64_t vtop;              // bytes of varena in use
     // since the last summary
     uint64_t subs, regions, bytes, copy_ns, hits, drops, inflight, refused, off_subs, resnaps;
+    uint64_t renames, rename_bytes, rename_ns, rename_no[4];   // vk_usnap_rename: made, and refused by reason
+    uint64_t rename_dropped;    // regions with versions a GPU write made read live (vk_usnap_drop)
 } U;
 
 static Arena *free_arenas;
@@ -146,6 +167,8 @@ static Arena *arena_get(uint64_t need) {
 
 static void arena_done(void *arg) {   // completion thread: the GPU has read it
     Arena *a = arg;
+    for (Ver *v = a->vers, *next; v; v = next) next = v->all, free(v);
+    a->vers = NULL;
     plat_mutex_lock(&free_lock);
     a->next = free_arenas, free_arenas = a;
     plat_mutex_unlock(&free_lock);
@@ -347,6 +370,45 @@ static int wr_hits(uint64_t lo, uint64_t hi) {   // wr_prune ran: disjoint, sort
     return a < U.nwr && U.wr[a].lo < hi;
 }
 
+static int first_above(uint64_t a);
+// the host copy where there is one (DLSS), else the device copy
+static uint8_t *arena_host_copy(const Arena *a) { return a->cpu ? a->cpu : a->map; }
+
+// REKARINA_UB_RENAME (vk_exec_draw.c ub_rename_on): updates as versions, and in-flight updates laid over snapshots
+static int ub_rename_knob(void) {
+    static int on = -1;
+    if (on < 0) on = rt_knob("UB_RENAME", "1") != 0;
+    return on;
+}
+
+static void uw_note(uint64_t addr, uint64_t n, const void *data) {
+    if (U.nuw == U.cuw) U.uw = grow(U.uw, &U.cuw, sizeof *U.uw), rt_heap_note("usnap uw", U.uw, U.cuw * sizeof *U.uw);
+    uint8_t *d = malloc(n);
+    if (!d) rt_fatal("vk_usnap: out of memory");
+    memcpy(d, data, n);
+    U.uw[U.nuw++] = (UpdW){addr, addr + n, U.fence, d};
+}
+
+static void uw_prune(void) {
+    uint64_t done = vk_sync_fence_done();
+    int n = 0;
+    for (int i = 0; i < U.nuw; i++)
+        if (U.uw[i].fence > done) U.uw[n++] = U.uw[i];
+        else free(U.uw[i].data);
+    U.nuw = n;
+}
+
+// The updates in flight over the regions' copy at dst (the host copy when there is one, else the device copy).
+static void uw_overlay(uint8_t *dst) {
+    for (int k = 0; k < U.nuw; k++) {
+        const UpdW *w = &U.uw[k];
+        for (int i = first_above(w->lo); i < U.nreg && U.reg[i].lo < w->hi; i++) {
+            uint64_t lo = w->lo > U.reg[i].lo ? w->lo : U.reg[i].lo, hi = w->hi < U.reg[i].hi ? w->hi : U.reg[i].hi;
+            memcpy(dst + U.reg[i].off + (lo - U.reg[i].lo), w->data + (lo - w->lo), hi - lo);
+        }
+    }
+}
+
 static void take(uint64_t t0);
 
 static void summary(void) {
@@ -357,7 +419,16 @@ static void summary(void) {
            "flight), %.1f refused (not an imported pool); %llu taken again after a wait for the CPU",
            (unsigned long long)U.subs, (unsigned long long)U.off_subs, U.regions / s, U.bytes / s / 1024.0,
            U.copy_ns / s / 1e6, U.hits / s, U.drops / s, U.inflight / s, U.refused / s, (unsigned long long)U.resnaps);
+    rt_log("vk_usnap: inline uniform updates per submission: %.1f as new versions of the copy (%.1f KiB, %.3f ms), "
+           "%.1f in place (not in one region of the copy %.1f, its copy dropped %.1f, the region over %u KiB %.1f, "
+           "another queue's snapshot in use %.1f); %llu regions with versions read live after a GPU write",
+           U.renames / s, U.rename_bytes / s / 1024.0, U.rename_ns / s / 1e6,
+           (U.rename_no[0] + U.rename_no[1] + U.rename_no[2] + U.rename_no[3]) / s, U.rename_no[0] / s,
+           U.rename_no[1] / s, RENAME_MAX >> 10, U.rename_no[2] / s, U.rename_no[3] / s,
+           (unsigned long long)U.rename_dropped);
     U.subs = U.off_subs = U.regions = U.bytes = U.copy_ns = U.hits = U.drops = U.inflight = U.refused = U.resnaps = 0;
+    U.renames = U.rename_bytes = U.rename_ns = U.rename_dropped = 0;
+    memset(U.rename_no, 0, sizeof U.rename_no);
 }
 
 void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
@@ -382,6 +453,7 @@ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
 static void take(uint64_t t0) {
     sort_col();
     wr_prune();
+    uw_prune();
     // merge, keeping only what lies wholly in one imported pool and no GPU write in flight touches
     U.nreg = 0;
     uint64_t total = 0;
@@ -424,6 +496,7 @@ static void take(uint64_t t0) {
     }
     for (int i = 0; i < U.nreg; i++)
         memcpy(dst + U.reg[i].off, (const void *)(uintptr_t)U.reg[i].lo, U.reg[i].hi - U.reg[i].lo);
+    uw_overlay(dst);
     if (dst != U.arena->map) memcpy(U.arena->map, dst, total);   // one sequential write into the device copy
     vmaFlushAllocation(vk_ctx()->vma, U.arena->alloc, 0, total);   // a no-op on coherent memory
     U.on = 1;
@@ -452,7 +525,7 @@ void vk_usnap_resnap(const void *from, const uint64_t *rest, int nrest) {
 // of the rest (the game rewrites these blocks for the next frame meanwhile; read live, the culling of a held compute
 // queue used the next frame's block, and every second frame's mesh lists were wrong). A GPU write of the rest also drops
 // the copies of the submission it is recorded in (U.other).
-typedef struct UsnapHeld { Arena *arena; Reg *reg; int nreg, creg, on; } UsnapHeld;
+typedef struct UsnapHeld { Arena *arena, *vers; Reg *reg; int nreg, creg, on; } UsnapHeld;
 static UsnapHeld *U_other;
 
 void *vk_usnap_hold(void) {
@@ -464,6 +537,9 @@ void *vk_usnap_hold(void) {
         memcpy(h->reg, U.reg, sizeof *h->reg * (size_t)U.nreg);
     }
     U.arena = NULL, U.on = 0, U.gen++;   // the parts recorded so far keep it: it goes back at the rest's last fence
+    // and the version arenas its regions name (vk_usnap_rename), with it
+    if (U.varena) U.varena->next = U.vold, U.vold = U.varena, U.varena = NULL, U.vtop = 0;
+    h->vers = U.vold, U.vold = NULL;
     return h;
 }
 
@@ -493,6 +569,7 @@ void vk_usnap_held_leave(void *held) { held_exchange(held, NULL); }
 void vk_usnap_held_done(void *held, uint64_t fence) {
     UsnapHeld *h = held;
     if (h->arena) vk_completion_add(fence, arena_done, h->arena);
+    for (Arena *a = h->vers, *next; a; a = next) next = a->next, vk_completion_add(fence, arena_done, a);
     // the chunks of the rest's last stretch may still read these regions through their view (vk_usnap_par_view): freed
     // once the GPU is past the submission being recorded, after every chunk of it
     if (held_lock()) vk_defer_free(h->reg), vk_defer_free(h);
@@ -503,6 +580,9 @@ void vk_usnap_end(uint64_t fence) {
     if (U.arena) vk_completion_add(fence, arena_done, U.arena), U.arena = NULL;
     for (Arena *a = U.retired, *next; a; a = next) next = a->next, vk_completion_add(fence, arena_done, a);
     U.retired = NULL;
+    if (U.varena) vk_completion_add(fence, arena_done, U.varena), U.varena = NULL, U.vtop = 0;
+    for (Arena *a = U.vold, *next; a; a = next) next = a->next, vk_completion_add(fence, arena_done, a);
+    U.vold = NULL;
     U.on = 0, U.gen++;
 }
 
@@ -534,7 +614,7 @@ static _Thread_local uint32_t view_useq = UINT32_MAX;
 uint32_t vk_usnap_update_serial(void) { return U.useq; }
 void vk_usnap_view_limit(uint32_t useq) { view_useq = useq; }
 
-static int find_view(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
+static int find_view(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out, const Arena **arena) {
     if (!PV.on || !n) return 0;
     static _Thread_local struct { uint64_t addr, gen; int i; } vc[256];
     typeof(vc[0]) *c = &vc[(addr >> 8 ^ addr >> 16) & 255];
@@ -553,15 +633,19 @@ static int find_view(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBuff
     const Reg *r = &PV.reg[i];
     int dropped = __atomic_load_n(&r->dropped, __ATOMIC_ACQUIRE);
     if ((dropped & 1) || ((dropped & 2) && r->useq <= view_useq) || addr < r->lo || addr + n > r->hi) return 0;
-    uint64_t off = r->off + (addr - r->lo);
+    const Ver *v = __atomic_load_n(&r->ver, __ATOMIC_ACQUIRE);
+    while (v && v->useq > view_useq) v = v->prev;   // updates after the stretch's handout come after its draws
+    const Arena *a = v ? v->a : PV.arena;
+    uint64_t off = (v ? v->off : r->off) + (addr - r->lo);
     if (off % align) return 0;
-    *out = (VkDescriptorBufferInfo){PV.arena->buf, off, n};
+    *out = (VkDescriptorBufferInfo){a->buf, off, n};
+    *arena = a;
     return 1;
 }
 
-int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
+static int find_in(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out, const Arena **arena) {
     extern _Thread_local int vk_par_worker;   // vk_exec.c: this thread records a chunk of a draw stretch
-    if (vk_par_worker) return find_view(addr, n, align, out);
+    if (vk_par_worker) return find_view(addr, n, align, out, arena);
     if (!U.on || !n) return 0;
     // The scene's blocks are bound by draw after draw: the region found for an address is kept while the snapshot
     // stands (U.gen moves with every new snapshot and every dropped region), which spares the search of ~900 regions.
@@ -573,10 +657,25 @@ int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferI
     if (i >= U.nreg) return 0;
     const Reg *r = &U.reg[i];
     if (r->dropped || addr < r->lo || addr + n > r->hi) return 0;
-    uint64_t off = r->off + (addr - r->lo);
+    const Ver *v = r->ver;   // the replay thread: the newest
+    const Arena *a = v ? v->a : U.arena;
+    uint64_t off = (v ? v->off : r->off) + (addr - r->lo);
     if (off % align) return 0;
-    *out = (VkDescriptorBufferInfo){U.arena->buf, off, n};
+    *out = (VkDescriptorBufferInfo){a->buf, off, n};
+    *arena = a;
     U.hits++;
+    return 1;
+}
+
+int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out) {
+    const Arena *a;
+    return find_in(addr, n, align, out, &a);
+}
+
+int vk_usnap_find_host(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out, const uint8_t **host) {
+    const Arena *a;
+    if (!find_in(addr, n, align, out, &a)) return 0;
+    *host = arena_host_copy(a) + out->offset;
     return 1;
 }
 
@@ -591,13 +690,18 @@ void vk_usnap_drop(uint64_t addr, uint64_t n) {
                 __atomic_store_n(&U_other->reg[i].dropped, U_other->reg[i].dropped | 1, __ATOMIC_RELEASE), U.drops++, U.gen++;
     if (!U.on) return;
     for (int i = first_above(addr); i < U.nreg && U.reg[i].lo < addr + n; i++)
-        if (!(U.reg[i].dropped & 1)) __atomic_store_n(&U.reg[i].dropped, U.reg[i].dropped | 1, __ATOMIC_RELEASE), U.drops++, U.gen++;
+        if (!(U.reg[i].dropped & 1)) {
+            // (a region with versions: the live range has the updates once their copies are recorded, at the next full
+            // barrier; a draw of a chunk that reads it before then reads the bytes of before the updates)
+            if (U.reg[i].ver) U.rename_dropped++;
+            __atomic_store_n(&U.reg[i].dropped, U.reg[i].dropped | 1, __ATOMIC_RELEASE), U.drops++, U.gen++;
+        }
 }
 
 // An inline uniform update (vk_exec_draw.c op_update_ub) as vk_usnap_drop, except that the running submission's
 // regions are marked with the update's serial: chunks of stretches handed out before it keep reading the copy, as the
 // draws before the update do in the replay's order. A held rest's regions go as by a GPU write.
-void vk_usnap_drop_update(uint64_t addr, uint64_t n) {
+void vk_usnap_drop_update(uint64_t addr, uint64_t n, const void *data) {
     if (!U.mode || !n || !U.on) {
         vk_usnap_drop(addr, n);
         return;
@@ -609,8 +713,11 @@ void vk_usnap_drop_update(uint64_t addr, uint64_t n) {
         U.on = on;
     } else {
         vk_usnap_gpuw(addr, n);
-        if (U.nwr == U.cwr) U.wr = grow(U.wr, &U.cwr, sizeof *U.wr), rt_heap_note("usnap wr", U.wr, U.cwr * sizeof *U.wr);
-        U.wr[U.nwr++] = (Wrote){addr, addr + n, U.fence};
+        if (ub_rename_knob() && n <= UPDW_MAX) uw_note(addr, n, data);
+        else {
+            if (U.nwr == U.cwr) U.wr = grow(U.wr, &U.cwr, sizeof *U.wr), rt_heap_note("usnap wr", U.wr, U.cwr * sizeof *U.wr);
+            U.wr[U.nwr++] = (Wrote){addr, addr + n, U.fence};
+        }
     }
     uint32_t s = ++U.useq;
     for (int i = first_above(addr); i < U.nreg && U.reg[i].lo < addr + n; i++)
@@ -621,20 +728,63 @@ void vk_usnap_drop_update(uint64_t addr, uint64_t n) {
         }
 }
 
+// An inline uniform update as a new version of its region's copy (REKARINA_UB_RENAME, vk_exec_draw.c op_update_ub).
+// In place, the update is a GPU copy into the bound range between two full barriers (the draws before finished with
+// the old bytes, the draws after see the new ones), with the render pass ended and begun again around it: some 80 a
+// frame in the forest, each draining the GPU twice (GPU Trace with REKARINA_BARRIER_LABELS: 0.2 ms of idle gaps a frame,
+// and the full barriers of the passes begun again after them). As a version it is a copy of the region on the CPU with
+// the update written over it, and the bindings recorded after it name the version, as a driver renames a constant
+// buffer: nothing is recorded between the draws. The caller still copies the update into the live range (guest memory
+// or its mirror) later, behind a full barrier the replay records anyway (vk_exec_draw_ub_flush): for the write-back,
+// the later submissions and anything that reads the range other than as a uniform block of this snapshot.
+// Not with a held rest's snapshot in use (its regions belong to another recording), nor for a region a GPU write or an
+// in-place update has made read live.
+int vk_usnap_rename(uint64_t addr, uint64_t n, const void *data, VkBuffer *buf, VkDeviceSize *off) {
+    if (!U.mode || !U.on || !n || !ub_rename_knob()) return 0;
+    if (U_other) { U.rename_no[3]++; return 0; }
+    int i = first_above(addr);
+    if (i >= U.nreg || addr < U.reg[i].lo || addr + n > U.reg[i].hi) { U.rename_no[0]++; return 0; }
+    Reg *r = &U.reg[i];
+    if (r->dropped) { U.rename_no[1]++; return 0; }
+    uint64_t len = r->hi - r->lo, al = (len + ALIGN - 1) & ~(uint64_t)(ALIGN - 1);
+    if (len > RENAME_MAX) { U.rename_no[2]++; return 0; }
+    uint64_t t0 = kern_now_ns();
+    if (!U.varena || U.vtop + al > U.varena->size) {
+        if (U.varena) U.varena->next = U.vold, U.vold = U.varena;
+        U.varena = arena_get(al), U.vtop = 0;
+        if (!U.varena) return 0;
+        if (vk_dlaa_available() && !U.varena->cpu && !(U.varena->cpu = malloc(U.varena->size)))
+            rt_fatal("vk_usnap: out of memory");
+    }
+    Ver *v = malloc(sizeof *v);
+    if (!v) rt_fatal("vk_usnap: out of memory");
+    const Ver *cur = r->ver;
+    const Arena *ca = cur ? cur->a : U.arena;
+    uint8_t *h = arena_host_copy(U.varena) + U.vtop;
+    memcpy(h, arena_host_copy(ca) + (cur ? cur->off : r->off), len);
+    memcpy(h + (addr - r->lo), data, n);
+    if (U.varena->cpu) memcpy(U.varena->map + U.vtop, h, len);
+    vmaFlushAllocation(vk_ctx()->vma, U.varena->alloc, U.vtop, len);
+    *v = (Ver){r->ver, U.varena->vers, U.varena, U.vtop, ++U.useq};
+    U.varena->vers = v;
+    __atomic_store_n(&r->ver, v, __ATOMIC_RELEASE);   // complete before a chunk can see it
+    *buf = U.varena->buf, *off = U.vtop + (addr - r->lo);
+    U.vtop += al;
+    // a later snapshot of these bytes (vk_usnap_resnap, the next submission's) has them laid over the CPU's
+    vk_usnap_gpuw(addr, n);
+    if (n <= UPDW_MAX) uw_note(addr, n, data);
+    else {
+        if (U.nwr == U.cwr) U.wr = grow(U.wr, &U.cwr, sizeof *U.wr), rt_heap_note("usnap wr", U.wr, U.cwr * sizeof *U.wr);
+        U.wr[U.nwr++] = (Wrote){addr, addr + n, U.fence};
+    }
+    U.gen++;
+    U.renames++, U.rename_bytes += len, U.rename_ns += kern_now_ns() - t0;
+    return 1;
+}
+
 uint64_t vk_usnap_gen(void) { return U.gen; }
 
-// the host copy where there is one (DLSS), else the device copy
-static uint8_t *arena_host_copy(const Arena *a) { return a->cpu ? a->cpu : a->map; }
 static uint8_t *host_copy(void) { return arena_host_copy(U.arena); }
-static const Arena *read_arena(void) {
-    extern _Thread_local int vk_par_worker;
-    return vk_par_worker ? PV.arena : U.arena;
-}
-
-const uint8_t *vk_usnap_map(void) {
-    const Arena *a = read_arena();
-    return a ? arena_host_copy(a) : NULL;
-}
 
 // A deferred wait for the CPU's signal is met (vk_exec_xfer.c vk_exec_wait_resolve): the arena of the commands after the
 // wait, taken before the signal, takes the CPU's bytes again before the part that reads it goes to the GPU.
@@ -646,8 +796,14 @@ void vk_usnap_refresh(void) {
         memcpy(dst + U.reg[i].off, (const void *)(uintptr_t)U.reg[i].lo, U.reg[i].hi - U.reg[i].lo);
         if (U.reg[i].off + (U.reg[i].hi - U.reg[i].lo) > total) total = U.reg[i].off + (U.reg[i].hi - U.reg[i].lo);
     }
+    uw_prune();
+    uw_overlay(dst);
     if (dst != U.arena->map) memcpy(U.arena->map, dst, total);
     vmaFlushAllocation(vk_ctx()->vma, U.arena->alloc, 0, total);
+    // a region an inline uniform update made a version of: the copy now holds the CPU's new bytes with every update in
+    // flight over them (this submission's too), its versions the bytes of before
+    for (int i = 0; i < U.nreg; i++)
+        if (U.reg[i].ver) __atomic_store_n(&U.reg[i].ver, (Ver *)NULL, __ATOMIC_RELEASE), U.gen++;
     U.copy_ns += kern_now_ns() - t0;
 }
 
@@ -655,18 +811,18 @@ void vk_usnap_refresh(void) {
 // vk_dlaa_pjitter). 0 when the range has no copy.
 int vk_usnap_poke(uint64_t addr, const void *p, uint64_t n) {
     VkDescriptorBufferInfo bi;
-    if (!vk_usnap_find(addr, n, 1, &bi)) return 0;
-    memcpy(host_copy() + bi.offset, p, n);
-    if (U.arena->cpu) memcpy(U.arena->map + bi.offset, p, n);
-    vmaFlushAllocation(vk_ctx()->vma, U.arena->alloc, bi.offset, n);
+    const Arena *a;
+    if (!find_in(addr, n, 1, &bi, &a)) return 0;
+    memcpy(arena_host_copy(a) + bi.offset, p, n);
+    if (a->cpu) memcpy(a->map + bi.offset, p, n);
+    vmaFlushAllocation(vk_ctx()->vma, a->alloc, bi.offset, n);
     return 1;
 }
 
 const uint8_t *vk_usnap_bytes(uint64_t addr, uint64_t n) {
     VkDescriptorBufferInfo bi;
-    if (!vk_usnap_find(addr, n, 1, &bi)) return NULL;
-    const Arena *a = read_arena();
-    return a ? arena_host_copy(a) + bi.offset : NULL;
+    const uint8_t *h;
+    return vk_usnap_find_host(addr, n, 1, &bi, &h) ? h : NULL;
 }
 
 // The arenas back on the free list (vk_exec_draw_shutdown: the device is idle, every completion ran).

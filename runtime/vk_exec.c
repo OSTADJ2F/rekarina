@@ -733,6 +733,17 @@ static void barrier_to_(VkExec *ex, const VkImage *want, const VkImageAspectFlag
             ib[n++] = layout_barrier(want[i], wasp[i], VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT);
     for (int i = 0; i < nwant; i++) ex->fbl_img[i] = want[i], ex->fbl_aspect[i] = wasp[i];
     ex->nfbl = nwant;
+    // Inline uniform updates made as versions (vk_exec_draw.c op_update_ub) reach their live ranges here: behind a full
+    // barrier, so the work before has read the old bytes, and before the barrier below, which orders the work after.
+    // Not from a chunk's thread (the list and the command buffer are the replay thread's), nor into an async compute
+    // rest's command buffer (another queue: the graphics part's next barrier takes them).
+    if (vk_exec_draw_ub_pending() && !vk_par_worker && !vk_exec_ac_value) {
+        if (ex->barrier_at != ex->recorded)
+            memory_barrier(ex->cb, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
+                           VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT),
+                ex->recorded++;
+        vk_exec_draw_ub_flush(ex);
+    }
     if (ex->barrier_at == ex->recorded && !n) return;
     {   // DEBUG-BARRIER-EXPERIMENT: REKARINA_BARRIER_EXPERIMENT=1 keeps only the game's barriers, layout changes and the
         // end of a submission (a measurement of what the other full barriers cost; the picture may break)
@@ -807,7 +818,9 @@ static int dispatch_barrier_mode(void) {
     return m;
 }
 void vk_exec_dispatch_barrier(VkExec *ex) {
-    if (dispatch_barrier_mode() && !ex->in_pass && ex->dispatch_end_at == ex->recorded && !ex->nfbl) {
+    // (an update made as a version since: its live range is written first, the dispatch may read or write it)
+    if (dispatch_barrier_mode() && !ex->in_pass && ex->dispatch_end_at == ex->recorded && !ex->nfbl &&
+        !vk_exec_draw_ub_pending()) {
         vk_exec_frame.skipped_barriers++;
         return;
     }
@@ -1987,6 +2000,8 @@ static const op_hdr *exec_op_(VkExec *ex, const op_hdr *h, int depth, int holdab
             }
             if (r && !vk_exec_ac_value) {
                 par_why = 1 + OP_WAIT_EVENT, vk_exec_par_join();   // the chunks out read the snapshot and mirrors as they are
+                // updates made as versions reach their live ranges before memory is read again after the wait
+                if (vk_exec_draw_ub_pending()) vk_exec_barrier(ex);
                 vk_exec_copies_ns = plat_now_ns();   // the copies taken below are as of now (vk_exec_xfer.c wait_event_)
                 // a held rest recorded inside another submission reads that submission's copies or live memory
                 if (!resuming) vk_usnap_resnap(nvn_op_next(h), x_handles + x_cur + 1, x_n - x_cur - 1);
@@ -2563,7 +2578,9 @@ static int exec_record_(VkCommandBuffer cb, const uint64_t *handles, int n, uint
     if (work && vk_sync_ac_last() > vk_sync_ac_covered()) ac_graphics_waits(ex, vk_sync_ac_last());
     x_here = 0;
     barrier_game_now = 1;
-    if (ex->recorded) vk_exec_barrier(ex);   // later submissions see this one's writes
+    // later submissions see this one's writes; the live ranges of updates made as versions are written here at the
+    // latest (their bytes go back with the submission's arenas at its fence)
+    if (ex->recorded || vk_exec_draw_ub_pending()) vk_exec_barrier(ex);
     barrier_game_now = 0;
     if (work) ex->recorded += vk_texture_fence_readback(ex->cb, fence);   // small targets back to storage at the fence
     if (work) {   // VRAM mirror bytes the GPU wrote go back to guest memory
