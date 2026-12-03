@@ -8,6 +8,7 @@
 // @ a4b53a3, MIT, Copyright (c) 2026 Peiikai); the code is ours.
 #define VK_REC_IMPL
 #include <immintrin.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -592,8 +593,31 @@ void rc_vkCmdPushConstants(VkCommandBuffer cb, VkPipelineLayout l, VkShaderStage
     pub();
 }
 
+// DEBUG-BARRIERLABEL: REKARINA_BARRIER_LABELS=1 puts a debug label before every barrier recorded straight into a command
+// buffer: "B <caller> <site>", the return addresses of this call and of the vk_exec_barrier / vk_exec_dispatch_barrier
+// call behind it (vk_barrier_site, 0 when none), each as an offset from rc_vkCmdPipelineBarrier2. A GPU trace then names
+// what each barrier's drain followed (tools/nsight_replay.ps1; the offsets resolve with the link's map).
+_Thread_local const void *vk_barrier_site;
+static void barrier_label(VkCommandBuffer cb, const void *caller) {
+    static int on = -1;
+    static PFN_vkCmdInsertDebugUtilsLabelEXT fn;
+    if (on < 0) {
+        int want = cfg_get("REKARINA_BARRIER_LABELS") != NULL;
+        if (want) fn = (PFN_vkCmdInsertDebugUtilsLabelEXT)vkGetInstanceProcAddr(vk_ctx()->instance, "vkCmdInsertDebugUtilsLabelEXT");
+        if (want) rt_log("vk: barrier labels %s (REKARINA_BARRIER_LABELS)", fn ? "on" : "unavailable: no VK_EXT_debug_utils");
+        on = want && fn;
+    }
+    if (!on) return;
+    char s[64];
+    uintptr_t ref = (uintptr_t)rc_vkCmdPipelineBarrier2;
+    snprintf(s, sizeof s, "B %llx %llx", (unsigned long long)((uintptr_t)caller - ref),
+             vk_barrier_site ? (unsigned long long)((uintptr_t)vk_barrier_site - ref) : 0ull);
+    VkDebugUtilsLabelEXT l = {.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT, .pLabelName = s};
+    fn(cb, &l);
+}
+
 void rc_vkCmdPipelineBarrier2(VkCommandBuffer cb, const VkDependencyInfo *di) {
-    if (!OWNED(cb)) { vkCmdPipelineBarrier2(cb, di); return; }
+    if (!OWNED(cb)) { barrier_label(cb, __builtin_return_address(0)); vkCmdPipelineBarrier2(cb, di); return; }
     int chained = di->pNext != NULL;
     for (uint32_t i = 0; i < di->memoryBarrierCount; i++) chained |= di->pMemoryBarriers[i].pNext != NULL;
     for (uint32_t i = 0; i < di->bufferMemoryBarrierCount; i++) chained |= di->pBufferMemoryBarriers[i].pNext != NULL;

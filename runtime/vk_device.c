@@ -278,7 +278,8 @@ static int create_instance(void) {
         validate = 0;
     }
     int utils = instance_ext_present(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
-    if (validate || ((vk_dlssg_interposed() || addr_report_wanted()) && utils)) ext[n_ext++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+    if (validate || ((vk_dlssg_interposed() || addr_report_wanted() || cfg_get("REKARINA_BARRIER_LABELS")) && utils))   // DEBUG-BARRIERLABEL
+        ext[n_ext++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
     if (vk_hdr_armed() && instance_ext_present(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME))   // HDR10 surface formats
         ext[n_ext++] = VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME;
     // Surface capabilities 2: VK_EXT_full_screen_exclusive needs it (Windows, create_device), and so does

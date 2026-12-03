@@ -783,7 +783,13 @@ static void game_barrier(VkExec *ex, int bits) {
     barrier_game_now = 1, vk_exec_barrier(ex), barrier_game_now = 0;
 }
 
-void vk_exec_barrier(VkExec *ex) { barrier_to(ex, NULL, NULL, 0); }
+extern _Thread_local const void *vk_barrier_site;   // vk_rec.c DEBUG-BARRIERLABEL
+void vk_exec_barrier(VkExec *ex) {
+    const void *prev = vk_barrier_site;
+    vk_barrier_site = __builtin_return_address(0);
+    barrier_to(ex, NULL, NULL, 0);
+    vk_barrier_site = prev;
+}
 
 // Dispatch after dispatch. NVN orders a dispatch after the work before it only through nvnCommandBufferBarrier
 // (OP_BARRIER, a full barrier here): the game puts one where a dispatch reads what an earlier one wrote. A dispatch that
