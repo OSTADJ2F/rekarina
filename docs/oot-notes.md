@@ -795,7 +795,9 @@ event words ask for, but with it every second frame's foliage lists are wrong: o
 buffers, one holds fixed counts (4096, 1084, 1600 where the other frames have 244, 54, 208; 15,000 mesh groups against
 5,000), which flickers foliage and its shadow. REKARINA_MESHCOUNT=<frame> with REKARINA_MESH_BATCH=0 shows it. Giving the held
 rest its own uniform snapshot did not change it, and the copies read the mirror in both orders; the cause is open.
-Running the rest on the compute-family queue (REKARINA_ASYNC_COMPUTE=1) gave no speed on the forest path.
+Running the rest on the compute-family queue (REKARINA_ASYNC_COMPUTE=1) gave no speed on the forest path. That was with
+the frame CPU-bound; on 2026-12-03, with the GPU the limit, it gave +6.8 % (137 against 128.5 fps, three pairs) and
+the same flicker counts while turning, and it is the default now (`async_compute`, the Advanced tab's scheduling group).
 
 Translator. Added: fragment depth register (0034), storage base next to c1 constants (0035), NaN guard of
 float colour outputs (0036), per-tap offsets of depth-compare gathers (0037), atomic read in the compare-and-swap loop

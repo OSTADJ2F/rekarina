@@ -35,6 +35,9 @@
 # Replay NVN submissions on their own thread, at most one frame behind the game, 0 or 1. Default: on. Overlaps replay
 # with game threads for higher frame rates and fewer replay hitches; adds up to a frame of latency.
 # replay_async = 1
+# Async compute, 0 or 1. Default: on. The game's compute work runs on the GPU's compute queue beside its graphics
+# work instead of between graphics passes. NVIDIA GPUs only (other GPUs ignore it); 0 if you see flicker or GPU errors.
+# async_compute = 1
 # EXPERIMENTAL, THE GAME CRASHES WITH 1. 1 lifts the virtual core gate: guest threads run without the console's limit
 # of one thread per core, and the game keeps per-core data without locks. With 1, 1.2.1 and 1.4.3 crash or hang,
 # usually at start (#212). Keep 0 to play.

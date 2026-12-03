@@ -471,6 +471,8 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PREEMPT_OFF] = "Off", [UI_MENU_PREEMPT_ON] = "On", [UI_MENU_PREEMPT_INHERIT] = "Inheritance only",
     [UI_MENU_REPLAY_ASYNC] = "GPU frame prep on its own thread",
     [UI_MENU_REPLAY_ASYNC_DESC] = "Prepares frames for the GPU on a separate thread instead of the game thread. Adds up to one frame of latency.",
+    [UI_MENU_ASYNC_COMPUTE] = "Async compute",
+    [UI_MENU_ASYNC_COMPUTE_DESC] = "Runs the game's compute work on the GPU's compute queue beside the graphics work, as on the console. NVIDIA GPUs only; turn it off if you see flicker or GPU errors.",
     [UI_MENU_TIMER_1MS] = "1 ms Windows timer",
     [UI_MENU_TIMER_1MS_DESC] = "Raises the system timer resolution to 1 ms for steadier frame pacing.",
     [UI_MENU_PROCESS_PRIORITY] = "Process priority",

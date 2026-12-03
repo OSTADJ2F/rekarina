@@ -535,8 +535,13 @@ static void completion_main(void *arg) {
 
 static void pro_setup(VkCtx *c);   // below: the prologue timeline (copy guards)
 
-// ---- Async compute (vk_exec.c "Queues interleaved", REKARINA_ASYNC_COMPUTE=1, NVIDIA with a compute-only queue family; off
-// by default: on the forest path it was no faster than the interleave on the graphics queue, ~75 against ~76 fps). A held rest of the game's compute queue that holds dispatches only is recorded into a command buffer of
+// ---- Async compute (vk_exec.c "Queues interleaved", async_compute = 1 (REKARINA_ASYNC_COMPUTE), the default; NVIDIA with
+// a compute-only queue family). It was off by default at first: when the frame was CPU-bound (~75 fps on the forest path) it
+// was no faster than the interleave on the graphics queue. With the GPU the limit (RTX 40, 2560x1440, the forest save,
+// three alternating pairs of 90 s) it gives 137 against 128.5 fps (+6.8 %): each rest moved off the graphics queue
+// also takes the two full barriers around it out of the graphics work. Turning the camera for 30 s, three pairs with a
+// thumbnail of every frame: the same flash and tile-flicker counts on and off.
+// A held rest of the game's compute queue that holds dispatches only is recorded into a command buffer of
 // the compute-family queue (the one the async write-back would use) instead of the graphics part, so that it runs
 // beside the graphics work, as on the console. Two timeline semaphores order the queues: the graphics part recorded
 // up to the signal that let the rest go signals gp_sem (and with it every earlier submission's work, uploads and
@@ -561,7 +566,7 @@ int vk_sync_ac_on(void) {
     if (ac_mode >= 0) return ac_mode;
     VkCtx *c = vk_ctx();
     ac_mode = 0;
-    if (!rt_knob("ASYNC_COMPUTE", "0")) return 0;
+    if (!cfg_bool("REKARINA_ASYNC_COMPUTE")) return 0;
     if (!c->awb_queue || c->awb_family == UINT32_MAX) {
         rt_log("vk: async compute off: no compute-only queue family");
         return 0;
