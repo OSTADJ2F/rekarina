@@ -1,0 +1,384 @@
+Raw global memory accesses (GlobalToStorage.TryGenerateRawStorageOp: an address traced to no storage buffer) through the
+same pointer share one lookup in the memory pool table. A 128-bit access of the game's code reaches the IR as four 32-bit
+operations at pointer + 0, 4, 8 and 12 with the same high word, and each called the raw helper, which reads the chunk
+word, then the page word, then the entry's record, then the data, each load waiting for the one before. The accesses of a
+block whose low word is one value plus 0 to 15 and whose high word is one value now call a lookup helper once, before the
+first of them, and pass its entry to a variant of the raw helper that reads the record and the data only. Nsight GPU
+Trace of the forest: 91-98% of the sampled time of the dearest mesh and compute shaders was in the lookup, mostly Long
+Scoreboard stalls. A pointer used once keeps the stock helper.
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/GlobalToStorage.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/GlobalToStorage.cs
+@@ -91,6 +91,11 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                 return functionId;
+             }
+ 
++            public int AddHelperFunction(Function function)
++            {
++                return _hfm.AddFunction(function);
++            }
++
+             public bool TryGetFunctionId(Operation baseOp, bool isMultiTarget, List<uint> targetCbs, out int functionId)
+             {
+                 foreach (Entry entry in _entries)
+@@ -160,6 +165,14 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                 }
+             }
+ 
++            // TOTK: the raw global memory helpers (TryGenerateRawStorageOp): which function ids are raw ones, the entry
++            // lookup and the per-operation variants that take a looked-up entry, and the entry each pointer of a block
++            // was given (TryGetRawGroupEntry).
++            public readonly HashSet<int> RawFunctionIds = [];
++            public int RawLookupFunctionId = -1;
++            public readonly Dictionary<(Instruction, StorageKind), int> RawEntryFunctionIds = [];
++            public readonly Dictionary<(BasicBlock, Operand, Operand), Operand> RawGroupEntries = [];
++
+             public bool TryGetMemoryTargetCb(LsMemoryType type, Operand baseOffset, int constOffset, out SearchResult result)
+             {
+                 LsKey key = new(baseOffset, constOffset, type);
+@@ -386,10 +399,156 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     return null;
+                 }
+ 
++                // TOTK: a raw access whose pointer other accesses of the block share takes the entry looked up once for
++                // that pointer (TryGetRawGroupEntry).
++                if (gtsContext.RawFunctionIds.Contains(functionId) &&
++                    TryGetRawGroupEntry(gtsContext, resourceManager, gpuAccessor, block, node, operation, out Operand entry, out int entryFunctionId))
++                {
++                    return GenerateCallStorageOp(node, operation, null, entryFunctionId, entry);
++                }
++
+                 return GenerateCallStorageOp(node, operation, null, functionId);
+             }
+         }
+ 
++        // TOTK: raw global memory accesses (no storage buffer found) through the same pointer. A 128-bit load or store of
++        // the game's code reaches the IR as four 32-bit operations at pointer + 0, 4, 8 and 12 with the same high word, and
++        // each called the raw helper, which looks the address up in the memory pool table: chunk word, then page word,
++        // then the entry's record, then the data, each load waiting for the one before (OoT's foliage mesh shader
++        // 5a7ed361cfb0acde spent 95% of its sampled time in the lookup). The accesses of a block whose low word is the
++        // same value plus 0 to 15 and whose high word is the same value before that addition's carry (SplitRawHigh) now
++        // share one lookup of the pointer itself,
++        // made before the first of them: a call of the lookup helper that returns the entry, which each access passes to
++        // a variant of the raw helper that loads the entry's record and the data only. A 16-byte range from an aligned
++        // pointer lies in one pool (pools are whole pages); an access the entry does not hold reads 0 and writes
++        // nothing, as one in no pool does. A pointer used once keeps the stock helper.
++        private const int RawGroupReach = 16;
++
++        private static Operand SplitRawPointer(Operand addrLow, out int constOffset)
++        {
++            constOffset = 0;
++
++            if (addrLow.AsgOp is Operation add && add.Inst == Instruction.Add)
++            {
++                Operand a = add.GetSource(0);
++                Operand b = add.GetSource(1);
++
++                if (b.Type == OperandType.Constant && a.Type == OperandType.LocalVariable)
++                {
++                    constOffset = b.Value;
++                    return a;
++                }
++
++                if (a.Type == OperandType.Constant && b.Type == OperandType.LocalVariable)
++                {
++                    constOffset = a.Value;
++                    return b;
++                }
++            }
++
++            return addrLow;
++        }
++
++        // The high word before the carry of the low word's addition: the IR computes pointer + c as low = x + c and
++        // high = h + (low < x ? 1 : 0), so the accesses of one pointer each have their own high word.
++        private static Operand SplitRawHigh(Operand addrHigh)
++        {
++            if (addrHigh.AsgOp is Operation add && add.Inst == Instruction.Add)
++            {
++                Operand a = add.GetSource(0);
++                Operand b = add.GetSource(1);
++
++                if (b.AsgOp is Operation selB && selB.Inst == Instruction.ConditionalSelect)
++                {
++                    return a;
++                }
++
++                if (a.AsgOp is Operation selA && selA.Inst == Instruction.ConditionalSelect)
++                {
++                    return b;
++                }
++            }
++
++            return addrHigh;
++        }
++
++        // The pointer, the high word and the constant offset of a raw access: the carry is taken off the high word only
++        // when the low word is pointer + constant, so the access at offset 0 and the ones after it have the same key.
++        private static Operand GetRawGroupKey(Operation operation, out Operand addrHigh, out int constOffset)
++        {
++            Operand addrLow = operation.GetSource(0);
++            Operand pointer = SplitRawPointer(addrLow, out constOffset);
++
++            addrHigh = pointer != addrLow ? SplitRawHigh(operation.GetSource(1)) : operation.GetSource(1);
++
++            return pointer;
++        }
++
++        private static bool TryGetRawGroupEntry(
++            GtsContext gtsContext,
++            ResourceManager resourceManager,
++            IGpuAccessor gpuAccessor,
++            BasicBlock block,
++            LinkedListNode<INode> node,
++            Operation operation,
++            out Operand entry,
++            out int entryFunctionId)
++        {
++            entry = null;
++            entryFunctionId = -1;
++
++            Operand pointer = GetRawGroupKey(operation, out Operand addrHigh, out int constOffset);
++
++            if ((uint)constOffset >= RawGroupReach)
++            {
++                return false;
++            }
++
++            var key = (block, pointer, addrHigh);
++
++            if (!gtsContext.RawGroupEntries.TryGetValue(key, out entry))
++            {
++                bool shared = false;
++
++                for (LinkedListNode<INode> next = node.Next; next != null && !shared; next = next.Next)
++                {
++                    if (next.Value is Operation other && IsGlobalMemory(other.StorageKind))
++                    {
++                        Operand otherPointer = GetRawGroupKey(other, out Operand otherHigh, out int otherOffset);
++                        shared = otherPointer == pointer && otherHigh == addrHigh && (uint)otherOffset < RawGroupReach;
++                    }
++                }
++
++                if (!shared)
++                {
++                    return false;
++                }
++
++                if (gtsContext.RawLookupFunctionId < 0 && !TryGenerateRawLookup(gtsContext, resourceManager))
++                {
++                    return false;
++                }
++
++                entry = Local();
++                node.List.AddBefore(node, new Operation(Instruction.Call, entry, [Const(gtsContext.RawLookupFunctionId), pointer, addrHigh]));
++                gtsContext.RawGroupEntries.Add(key, entry);
++            }
++
++            var fnKey = (operation.Inst, operation.StorageKind);
++
++            if (!gtsContext.RawEntryFunctionIds.TryGetValue(fnKey, out entryFunctionId))
++            {
++                if (!TryGenerateRawStorageOp(gtsContext, resourceManager, gpuAccessor, operation, out entryFunctionId, withEntry: true))
++                {
++                    return false;
++                }
++
++                gtsContext.RawEntryFunctionIds.Add(fnKey, entryFunctionId);
++            }
++
++            return true;
++        }
++
+         private static bool CanUseInlineStorageOp(Operation operation, TargetLanguage targetLanguage)
+         {
+             if (operation.StorageKind != StorageKind.GlobalMemory)
+@@ -449,10 +608,39 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             return newNode;
+         }
+ 
+-        private static LinkedListNode<INode> GenerateCallStorageOp(LinkedListNode<INode> node, Operation operation, Operand offset, int functionId)
++        private static LinkedListNode<INode> GenerateCallStorageOp(LinkedListNode<INode> node, Operation operation, Operand offset, int functionId, Operand rawEntry = null)
+         {
+             // Generate call to a helper function that will perform the storage buffer operation.
+ 
++            // TOTK: a raw helper that takes a looked-up entry (TryGetRawGroupEntry) gets it after the 64-bit address.
++            if (rawEntry != null)
++            {
++                Operand[] rawSources = new Operand[operation.SourcesCount + 2];
++                rawSources[0] = Const(functionId);
++                rawSources[1] = operation.GetSource(0);
++                rawSources[2] = operation.GetSource(1);
++                rawSources[3] = rawEntry;
++
++                for (int srcIndex = 2; srcIndex < operation.SourcesCount; srcIndex++)
++                {
++                    rawSources[srcIndex + 2] = operation.GetSource(srcIndex);
++                }
++
++                Operand rawReturn = operation.Dest != null ? Local() : null;
++                LinkedListNode<INode> rawCall = node.List.AddBefore(node, new Operation(Instruction.Call, rawReturn, rawSources));
++
++                if (rawReturn != null)
++                {
++                    operation.TurnIntoCopy(rawReturn);
++
++                    return node;
++                }
++
++                Utils.DeleteNode(node, operation);
++
++                return rawCall;
++            }
++
+             Operand[] sources = new Operand[operation.SourcesCount - 1 + (offset == null ? 2 : 1)];
+ 
+             sources[0] = Const(functionId);
+@@ -816,7 +1004,8 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             ResourceManager resourceManager,
+             IGpuAccessor gpuAccessor,
+             Operation operation,
+-            out int functionId)
++            out int functionId,
++            bool withEntry = false)
+         {
+             functionId = 0;
+ 
+@@ -854,6 +1043,15 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                 inArgumentsCount = 3;
+             }
+ 
++            // TOTK: the variant that takes a looked-up entry (TryGetRawGroupEntry) has it as the third argument.
++            int valueArg = 2;
++
++            if (withEntry)
++            {
++                inArgumentsCount++;
++                valueArg = 3;
++            }
++
+             EmitterContext context = new();
+ 
+             Operand addrLow = Argument(0);
+@@ -864,25 +1062,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                 return context.Load(StorageKind.StorageBuffer, mapBinding, Const(0), context.IAdd(entry, Const(word)));
+             }
+ 
+-            // The entry holding the address, from the host's two-level index: the chunk's word holds the entry whose range
+-            // holds the whole 2 MiB chunk, or 0x80000000 | n when several entries share it, and then word (address >> 12)
+-            // & 511 of the n-th page table holds the page's entry; 0 is none (entry 0 is empty), as is an address at or
+-            // above 2^40. It replaced a hint for whole chunks and else a binary search over the entries: 13 unrolled steps,
+-            // ~520 instructions per access, which the driver inlines at every access (OoT's foliage mesh
+-            // shaders, some 500 accesses, compiled to 1-2 MB of machine code at 255 registers), and as a loop still 13
+-            // dependent loads for each access to a pool smaller than a chunk.
+-            Operand chunk = context.BitwiseOr(context.ShiftLeft(addrHigh, Const(32 - GmemHintShift)), context.ShiftRightU32(addrLow, Const(GmemHintShift)));
+-            Operand chunkWord = MapWord(context.BitwiseAnd(chunk, Const(GmemL1Words - 1)), GmemL1Base);
+-            chunkWord = context.ConditionalSelect(context.ICompareLessUnsigned(addrHigh, Const(1 << (40 - 32))), chunkWord, Const(0));
+-            Operand selected = Local();
+-            Operand lblFound = Label();
+-            context.Copy(selected, chunkWord);
+-            context.BranchIfFalse(lblFound, context.ICompareNotEqual(context.ShiftRightU32(chunkWord, Const(31)), Const(0)));
+-
+-            Operand page = context.BitwiseAnd(context.ShiftRightU32(addrLow, Const(12)), Const(GmemL2Words - 1));
+-            Operand pageTable = context.IMultiply(context.BitwiseAnd(chunkWord, Const(0x7fffffff)), Const(GmemL2Words));
+-            context.Copy(selected, MapWord(context.IAdd(pageTable, page), GmemL2Base));
+-            context.MarkLabel(lblFound);
++            Operand selected = withEntry ? Argument(2) : EmitRawLookup(context, MapWord, addrLow, addrHigh);
+             Operand found = context.IMultiply(selected, Const(GmemMapEntryWords));
+             Operand endLow = MapWord(found, 2);
+             Operand endHigh = MapWord(found, 3);
+@@ -928,7 +1108,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             }
+             else if (operation.Inst == Instruction.Store)
+             {
+-                Operand value = Argument(2);
++                Operand value = Argument(valueArg);
+ 
+                 if (isSmall)
+                 {
+@@ -951,11 +1131,11 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             }
+             else if (operation.Inst == Instruction.AtomicCompareAndSwap)
+             {
+-                resultValue = context.AtomicCompareAndSwap(StorageKind.GlobalMemory, hostLow, hostHigh, Argument(2), Argument(3));
++                resultValue = context.AtomicCompareAndSwap(StorageKind.GlobalMemory, hostLow, hostHigh, Argument(valueArg), Argument(valueArg + 1));
+             }
+             else
+             {
+-                resultValue = context.Add(operation.Inst, StorageKind.GlobalMemory, Local(), hostLow, hostHigh, Argument(2));
++                resultValue = context.Add(operation.Inst, StorageKind.GlobalMemory, Local(), hostLow, hostHigh, Argument(valueArg));
+             }
+ 
+             if (resultValue != null)
+@@ -982,12 +1162,70 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+             Function function = new(
+                 ControlFlowGraph.Create(context.GetOperations()).Blocks,
+-                GetFunctionName(operation, isMultiTarget: true, []) + "Raw",
++                GetFunctionName(operation, isMultiTarget: true, []) + (withEntry ? "EntryRaw" : "Raw"),
+                 returnsValue,
+                 inArgumentsCount,
+                 0);
+ 
+-            functionId = gtsContext.AddFunction(operation, isMultiTarget: true, [], function);
++            if (withEntry)
++            {
++                // Not an entry of TryGetFunctionId: the stock helper of the same operation takes no entry.
++                functionId = gtsContext.AddHelperFunction(function);
++            }
++            else
++            {
++                functionId = gtsContext.AddFunction(operation, isMultiTarget: true, [], function);
++                gtsContext.RawFunctionIds.Add(functionId);
++            }
++
++            return true;
++        }
++
++        // The entry holding the address, from the host's two-level index: the chunk's word holds the entry whose range
++        // holds the whole 2 MiB chunk, or 0x80000000 | n when several entries share it, and then word (address >> 12)
++        // & 511 of the n-th page table holds the page's entry; 0 is none (entry 0 is empty), as is an address at or
++        // above 2^40. It replaced a hint for whole chunks and else a binary search over the entries: 13 unrolled steps,
++        // ~520 instructions per access, which the driver inlines at every access (OoT's foliage mesh
++        // shaders, some 500 accesses, compiled to 1-2 MB of machine code at 255 registers), and as a loop still 13
++        // dependent loads for each access to a pool smaller than a chunk.
++        private static Operand EmitRawLookup(EmitterContext context, Func<Operand, int, Operand> mapWord, Operand addrLow, Operand addrHigh)
++        {
++            Operand chunk = context.BitwiseOr(context.ShiftLeft(addrHigh, Const(32 - GmemHintShift)), context.ShiftRightU32(addrLow, Const(GmemHintShift)));
++            Operand chunkWord = mapWord(context.BitwiseAnd(chunk, Const(GmemL1Words - 1)), GmemL1Base);
++            chunkWord = context.ConditionalSelect(context.ICompareLessUnsigned(addrHigh, Const(1 << (40 - 32))), chunkWord, Const(0));
++            Operand selected = Local();
++            Operand lblFound = Label();
++            context.Copy(selected, chunkWord);
++            context.BranchIfFalse(lblFound, context.ICompareNotEqual(context.ShiftRightU32(chunkWord, Const(31)), Const(0)));
++
++            Operand page = context.BitwiseAnd(context.ShiftRightU32(addrLow, Const(12)), Const(GmemL2Words - 1));
++            Operand pageTable = context.IMultiply(context.BitwiseAnd(chunkWord, Const(0x7fffffff)), Const(GmemL2Words));
++            context.Copy(selected, mapWord(context.IAdd(pageTable, page), GmemL2Base));
++            context.MarkLabel(lblFound);
++
++            return selected;
++        }
++
++        // TOTK: the shared lookup of TryGetRawGroupEntry: the entry holding the address (Argument 0 and 1), 0 for none.
++        private static bool TryGenerateRawLookup(GtsContext gtsContext, ResourceManager resourceManager)
++        {
++            if (!resourceManager.TryGetStorageBufferBinding(GmemMapCbSlot, 0, write: false, out int mapBinding))
++            {
++                return false;
++            }
++
++            EmitterContext context = new();
++
++            Operand MapWord(Operand entry, int word)
++            {
++                return context.Load(StorageKind.StorageBuffer, mapBinding, Const(0), context.IAdd(entry, Const(word)));
++            }
++
++            context.Return(EmitRawLookup(context, MapWord, Argument(0), Argument(1)));
++
++            Function function = new(ControlFlowGraph.Create(context.GetOperations()).Blocks, "GmemEntryRaw", true, 2, 0);
++
++            gtsContext.RawLookupFunctionId = gtsContext.AddHelperFunction(function);
+ 
+             return true;
+         }

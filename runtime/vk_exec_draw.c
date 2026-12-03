@@ -1741,10 +1741,13 @@ static uint64_t ubo_ptr(const VkExec *ex, int st, const GfxShaderRes *r) {
 // buffer, looks the address up in the pool table and goes through a PhysicalStorageBuffer pointer at address + delta
 // (vk_memory.c vk_mem_gmem_table). Its reflection lists two storage buffers under cb_slot 255 (GFX_CB_GMEM): the table
 // (cb_offset 0: 8192 entries of 8 u32 {start lo, hi, end lo, hi, delta lo, hi, 0, 0}, sorted by start, entry 0
-// empty, unused entries starting at ~0, then the index the shaders find an entry by: GMEM_L1_WORDS chunk words, one
-// per 2 MiB below 2^40, the entry whose range holds the whole chunk or GMEM_SPLIT | n for a chunk several entries
-// share, n naming the n-th page table after them, GMEM_L2_WORDS words, one per 4 KiB page, the page's entry; 0 none:
-// translator patch 0032) and its write log (cb_offset 1: a bitmap of 8192 bits, a store or atomic through
+// empty, unused entries starting at ~0, then the index the shaders find an address by: a slot of two words per 2 MiB
+// chunk below 2^40, then page tables of a slot per 4 KiB page for the chunks several entries share. A slot gives the
+// delta itself, so an access reads one slot (two for a shared chunk) and then its data, with no entry record and no
+// bounds check: word 0 the delta's low word, word 1 the entry (bits 17-29, for the write log; 0: no pool there) and
+// the delta's high word in bits 0-16 (signed). A page that a pool boundary cuts, or a pool whose delta's high word does
+// not fit, has no slot (gmem_slot: none, counted in the table's log line): no table so far had one. A chunk slot with
+// GMEM_SPLIT in word 1 holds in word 0 the number of its page table. Translator patches 0032 and 0050) and its write log (cb_offset 1: a bitmap of 8192 bits, a store or atomic through
 // entry e sets bit e). Ported from seedds/nxnative dm/gfx/nvn/nvn_mtl.m gmem_map / gml_take @ ee9b776 (MIT; the hint
 // rule and the bitmap, docs/reference/frame-rate.md "A full-frame shader overflows the raw write log"), written for
 // this replay. The table lives in a buffer of its own per generation of the pools and their mirrors, filled once, in
@@ -1765,16 +1768,34 @@ static uint64_t ubo_ptr(const VkExec *ex, int st, const GfxShaderRes *r) {
 #define GMEM_HINT_SHIFT 21               // a chunk word per 2 MiB (the translator's GmemHintShift)
 #define GMEM_INDEX_END (1ull << 40)      // the index covers addresses below this
 #define GMEM_L1_BASE (GMEM_ENTRIES * GMEM_ENTRY_WORDS)              // in words, after the entries
-#define GMEM_L1_WORDS ((uint32_t)(GMEM_INDEX_END >> GMEM_HINT_SHIFT))
+#define GMEM_L1_SLOTS ((uint32_t)(GMEM_INDEX_END >> GMEM_HINT_SHIFT))
+#define GMEM_L1_WORDS (GMEM_L1_SLOTS * 2)
 #define GMEM_L2_BASE (GMEM_L1_BASE + GMEM_L1_WORDS)
-#define GMEM_L2_WORDS (1u << (GMEM_HINT_SHIFT - 12))
-#define GMEM_SPLIT 0x80000000u           // a chunk several entries share: the low bits name its page table
+#define GMEM_L2_PAGES (1u << (GMEM_HINT_SHIFT - 12))
+#define GMEM_L2_WORDS (GMEM_L2_PAGES * 2)
+#define GMEM_SPLIT 0x80000000u           // slot word 1: a chunk several entries share; word 0 names its page table
+#define GMEM_CHECK 0x40000000u           // page scratch (pk): a pool boundary lies inside the page
+#define GMEM_SLOT_ENTRY_SHIFT 17         // slot word 1: the entry in bits 17-29, the delta's high word in bits 0-16
+
+// A slot (two words) for entry k of s: the delta and the entry; none for k 0, for a page a pool boundary cuts (cut)
+// and for a delta whose high word does not fit in 17 signed bits. The shaders read the slot without a bounds check
+// (translator patch 0050), so such an address goes nowhere: *left counts them.
+static void gmem_slot(uint32_t *w, const VkMemGmemEnt *e, uint32_t k, int cut, uint32_t *left) {
+    int64_t dh = k ? (int64_t)e->delta >> 32 : 0;
+    if (k && (cut || dh < -(1 << 16) || dh >= (1 << 16))) ++*left, k = 0;
+    if (!k) {
+        w[0] = w[1] = 0;
+        return;
+    }
+    w[0] = (uint32_t)e->delta;
+    w[1] = (k << GMEM_SLOT_ENTRY_SHIFT) | ((uint32_t)dh & 0x1ffffu);
+}
 #define GMEM_PIECE (2ull << 20)          // guest pools are split at multiples of this, at least
 
 // A table's buffer, kept for a later table once no submission uses it: the pools change every few frames while a scene
 // loads and plays (512 tables in 30 s on the forest porch), and a new 2.6 MiB device-local buffer each time cost 2 ms a
-// table, up to 112 ms when VMA took a new block. Only the chunk words it or the new table set are written (nz: the
-// chunk words it holds that are not 0); the entries and page tables are copied whole.
+// table, up to 112 ms when VMA took a new block. Only the chunk slots it or the new table set are written (nz: the
+// chunks it holds that are not 0); the entries and page tables are copied whole.
 typedef struct GmemBuf {
     struct GmemBuf *next;
     VkBuffer buf;
@@ -1908,11 +1929,11 @@ static GmemSnap *gmem_snapshot_build(uint64_t gen) {
             s->e[s->n++] = (VkMemGmemEnt){lo, hi, raw[k].delta, raw[k].cpu, raw[k].mirror};
         }
     s->refs = 1;
-    // The index: the chunk words (entries are disjoint, so a chunk one entry holds whole has no other), giving each
-    // shared chunk a page table, then the pages of the shared chunks. l1 is a scratch of the whole chunk range, zero
-    // between tables; nz lists the words this table sets.
+    // The index: the chunk slots (entries are disjoint, so a chunk one entry holds whole has no other), giving each
+    // shared chunk a page table, then the pages of the shared chunks. l1 is a scratch of the whole chunk range (the
+    // entry, or GMEM_SPLIT | n), zero between tables; nz lists the chunks this table sets.
     static uint32_t *l1, *nz, *ew;
-    if (!l1 && (!(l1 = calloc(GMEM_L1_WORDS, sizeof *l1)) || !(nz = malloc(sizeof *nz * GMEM_L1_WORDS)) ||
+    if (!l1 && (!(l1 = calloc(GMEM_L1_SLOTS, sizeof *l1)) || !(nz = malloc(sizeof *nz * GMEM_L1_SLOTS)) ||
                 !(ew = malloc(GMEM_TABLE_BYTES))))
         rt_fatal("vk: out of memory (global memory pool table)");
     uint32_t nnz = 0, nsplit = 0;
@@ -1925,8 +1946,10 @@ static GmemSnap *gmem_snapshot_build(uint64_t gen) {
         }
     }
     s->tbytes = ((uint64_t)GMEM_L2_BASE + (uint64_t)nsplit * GMEM_L2_WORDS) * 4;
-    uint32_t *pt = calloc((size_t)nsplit * GMEM_L2_WORDS + 1, sizeof *pt);
-    if (!pt) rt_fatal("vk: out of memory (global memory pool table)");
+    // pk: each page's entry, with GMEM_CHECK where a pool boundary lies inside the page; pt: their slots
+    uint32_t *pk = calloc((size_t)nsplit * GMEM_L2_PAGES + 1, sizeof *pk);
+    uint32_t *pt = calloc((size_t)nsplit * GMEM_L2_WORDS + 2, sizeof *pt);
+    if (!pk || !pt) rt_fatal("vk: out of memory (global memory pool table)");
     uint64_t unaligned = 0;
     for (int k = 1; k < s->n; k++) {
         uint64_t lo = s->e[k].lo, hi = s->e[k].hi < GMEM_INDEX_END ? s->e[k].hi : GMEM_INDEX_END;
@@ -1934,11 +1957,20 @@ static GmemSnap *gmem_snapshot_build(uint64_t gen) {
             if (!(l1[c] & GMEM_SPLIT)) continue;
             uint64_t cs = c << GMEM_HINT_SHIFT, ce = cs + (1ull << GMEM_HINT_SHIFT);
             uint64_t a = lo > cs ? lo : cs, e = hi < ce ? hi : ce;
-            uint32_t *t = pt + (size_t)(l1[c] & ~GMEM_SPLIT) * GMEM_L2_WORDS;
-            for (uint64_t pg = a >> 12; pg <= (e - 1) >> 12; pg++) t[pg & (GMEM_L2_WORDS - 1)] = (uint32_t)k;
-            if ((a | e) & 0xfff) unaligned++;   // a page two entries share goes to the later one
+            uint32_t *t = pk + (size_t)(l1[c] & ~GMEM_SPLIT) * GMEM_L2_PAGES;
+            for (uint64_t pg = a >> 12; pg <= (e - 1) >> 12; pg++)
+                t[pg & (GMEM_L2_PAGES - 1)] = (t[pg & (GMEM_L2_PAGES - 1)] & GMEM_CHECK) | (uint32_t)k;
+            if ((a | e) & 0xfff) unaligned++;   // a page two entries share: no slot (gmem_slot)
+            if (a & 0xfff) t[(a >> 12) & (GMEM_L2_PAGES - 1)] |= GMEM_CHECK;
+            if (e & 0xfff) t[((e - 1) >> 12) & (GMEM_L2_PAGES - 1)] |= GMEM_CHECK;
         }
     }
+    uint32_t left = 0;
+    for (size_t i = 0; i < (size_t)nsplit * GMEM_L2_PAGES; i++) {
+        uint32_t k = pk[i] & ~GMEM_CHECK;
+        gmem_slot(&pt[i * 2], &s->e[k], k, (pk[i] & GMEM_CHECK) != 0, &left);
+    }
+    free(pk);
     uint64_t gt2 = plat_now_ns();   // DEBUG-GMEMTIME
     memset(ew, 0, GMEM_TABLE_BYTES);
     for (int k = 1; k < GMEM_ENTRIES; k++) ew[k * GMEM_ENTRY_WORDS] = ew[k * GMEM_ENTRY_WORDS + 1] = ~0u;
@@ -1960,13 +1992,18 @@ static GmemSnap *gmem_snapshot_build(uint64_t gen) {
         gb->cap = s->tbytes + 256ull * GMEM_L2_WORDS * 4;
         if (!(gb->buf = gmem_buffer(gb->cap, &gb->alloc, &gb->map, &where)))
             rt_fatal("vk: the global memory pool table (%llu bytes) could not be allocated", (unsigned long long)gb->cap);
-        memset(gb->map + (size_t)GMEM_L1_BASE * 4, 0, (size_t)GMEM_L1_WORDS * 4);   // every chunk word: none
+        memset(gb->map + (size_t)GMEM_L1_BASE * 4, 0, (size_t)GMEM_L1_WORDS * 4);   // every chunk slot: none
     }
     uint32_t *m = (uint32_t *)gb->map;
     uint64_t gt3 = plat_now_ns();   // DEBUG-GMEMTIME
     memcpy(m, ew, GMEM_TABLE_BYTES);
-    for (uint32_t i = 0; i < gb->nnz; i++) m[GMEM_L1_BASE + gb->nz[i]] = 0;   // the chunk words of its last table
-    for (uint32_t i = 0; i < nnz; i++) m[GMEM_L1_BASE + nz[i]] = l1[nz[i]];
+    for (uint32_t i = 0; i < gb->nnz; i++)   // the chunk slots of its last table
+        m[GMEM_L1_BASE + gb->nz[i] * 2] = m[GMEM_L1_BASE + gb->nz[i] * 2 + 1] = 0;
+    for (uint32_t i = 0; i < nnz; i++) {
+        uint32_t v = l1[nz[i]], *w = &m[GMEM_L1_BASE + nz[i] * 2];
+        if (v & GMEM_SPLIT) w[0] = v & ~GMEM_SPLIT, w[1] = GMEM_SPLIT;
+        else gmem_slot(w, &s->e[v], v, 0, &left);
+    }
     if (nsplit) memcpy(m + GMEM_L2_BASE, pt, sizeof *pt * (size_t)nsplit * GMEM_L2_WORDS);
     if (gb->nzcap < nnz && !(gb->nz = realloc(gb->nz, sizeof *gb->nz * (gb->nzcap = nnz))))
         rt_fatal("vk: out of memory (global memory pool table)");
@@ -2001,6 +2038,10 @@ static GmemSnap *gmem_snapshot_build(uint64_t gen) {
                "%llu), %u chunks shared by entries, %llu boundaries inside a page, %s; rebuilt when the pools change",
                s->n - 1, n - 1, (unsigned long long)(piece >> 10), (unsigned long long)s->gen, nsplit,
                (unsigned long long)unaligned, where);
+    static int said_left;   // a page a boundary cuts or a delta too far: its addresses reach no pool
+    if (left && said_left++ < 8)
+        rt_log("vk: global memory pool table (pool generation %llu): %u slots left without a pool (a pool boundary inside "
+               "the page, or a delta past 2^48): loads there read 0", (unsigned long long)s->gen, left);
     return s;
 }
 
