@@ -747,6 +747,11 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                    "(nothing on disk changes), and each generated frame is placed at its own time "
                                    "between the real ones. Unofficial: pacing can be less even than on RTX 50. After a "
                                    "restart.",
+    [UI_MENU_DLSSG_LIMIT_SHOWN] = "Frame limit counts DLSS frames",
+    [UI_MENU_DLSSG_LIMIT_SHOWN_DESC] = "On: the frame rate limit (or the monitor's refresh rate) caps the frames shown, so "
+                                       "the game draws the limit divided by the multiplier (at 240 Hz and 4X, 60 frames "
+                                       "a second), never fewer than 30. Off: the game draws up to the limit and DLSS adds "
+                                       "its frames above it, for lower latency.",
     [UI_MENU_HUD_LAYOUT] = "HUD layout",
     [UI_MENU_HUD_LAYOUT_DESC] = "Where the gameplay HUD sits. Screen's edges anchors the hearts, buttons and minimap to the "
                                 "sides on ultrawide displays. Custom starts at the screen's edges and lets you move and "

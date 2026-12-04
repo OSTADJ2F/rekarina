@@ -15,6 +15,7 @@
 #include <windows.h>
 
 #include <array>
+#include <atomic>
 #include <stdio.h>
 #include <string.h>
 
@@ -77,6 +78,7 @@ uint64_t g_presented, g_shown;
 // plugin's maximum (DLSSGState::numFramesToGenerateMax, read after each present and on demand; 0 unknown).
 int g_frames_want = 1, g_frames = 1, g_frames_cap;
 unsigned g_frames_refused;   // a count the plugin refused falls back to one generated frame until the wanted one changes
+std::atomic<int> g_frames_now;   // nx2sl_frames_now: generated frames in effect, 0 while off (read by the game's pacer)
 // DLSSGState::status, asked after each present. The SDK's guide (ProgrammingGuideDLSS_G, "How to check for runtime
 // errors") has generation turned off while it is not eOk, or DLSS-G tints the picture pink. A failure holds generation
 // off for kStatusHold presents, then it is tried again (a failure can pass, Reflex not yet seen at the start).
@@ -253,6 +255,8 @@ extern "C" NX2SL_API int nx2sl_mfg_unlock(Nx2SlLog log, int flags) {
 
 extern "C" NX2SL_API int nx2sl_frames_max(void) { return frames_max(); }
 
+extern "C" NX2SL_API int nx2sl_frames_now(void) { return g_frames_now.load(std::memory_order_relaxed); }
+
 extern "C" NX2SL_API void nx2sl_set_frames(int generated) {
     generated = generated < 1 ? 1 : generated > 5 ? 5 : generated;
     if (generated != g_frames_want) g_frames_refused = 0;
@@ -410,6 +414,8 @@ extern "C" NX2SL_API int nx2sl_frame_with_interface(VkCommandBuffer cb, const Nx
         g_mode = enable != 0;
         g_frames = frames;
     }
+    // what DLSS-G took last (a failed change above returned and keeps the value from before it)
+    g_frames_now.store(g_mode == 1 ? g_frames : 0, std::memory_order_relaxed);
     return 1;
 }
 
@@ -450,6 +456,7 @@ extern "C" NX2SL_API void nx2sl_shutdown(void) {
     g_recomposition = false;
     g_recomposition_metadata = {};
     g_frames = 1, g_frames_cap = 0, g_frames_refused = 0;
+    g_frames_now.store(0, std::memory_order_relaxed);
     g_status = 0, g_status_hold = 0;
 }
 

@@ -269,6 +269,10 @@
 # driver accepts it but shows each generated frame as soon as it is ready, so frames come in clumps (stutter from 4X).
 # Read at start.
 # dlssg_ada_soft_pacing = 1
+# 1: the frame rate limit (fps_limit, or the monitor's refresh rate) counts the frames DLSS Frame Generation shows, so
+# the game draws the limit divided by the multiplier (at 240 Hz and 4X, 60 frames a second), never fewer than 30.
+# 0: the game draws up to the limit and DLSS adds its frames above it. Changes apply live.
+# dlssg_limit_shown = 0
 # OoT: separate the HUD and overlay for supported DLSS Frame Generation. On by default; changes require a restart.
 # dlss_interface_recomposition = 1
 # NVIDIA Reflex low latency (NVIDIA GPUs with VK_NV_low_latency2 or Streamline): 0 = off, 1 = on, 2 = on + boost

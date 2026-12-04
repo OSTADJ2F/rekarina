@@ -1578,6 +1578,7 @@ static void rows_framegen(void) {
     if (dlss_ok && !strcmp(cfg_value("REKARINA_FRAMEGEN"), "dlss")) {
         row_dlssg_multiplier();
         if (vk_dlssg_ada_card()) opt_toggle("REKARINA_DLSSG_ADA_MFG", UI_MENU_DLSSG_ADA_MFG, UI_MENU_DLSSG_ADA_MFG_DESC);
+        opt_toggle("REKARINA_DLSSG_LIMIT_SHOWN", UI_MENU_DLSSG_LIMIT_SHOWN, UI_MENU_DLSSG_LIMIT_SHOWN_DESC);
     }
     if (vk_reflex_offered()) {
         static const UiTextId reflex_labels[] = {UI_MENU_OFF, UI_MENU_ON, UI_MENU_REFLEX_BOOST};
