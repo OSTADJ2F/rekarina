@@ -330,8 +330,14 @@ uint64_t gfx_vsync_time_ns(uint64_t tick) { return (uint64_t)g_vs_start_ns + tic
 int gfx_window_focused(void) { return g_focused; }
 unsigned gfx_window_focus_messages(void) { return (unsigned)g_focus_msgs; }
 
+// The REKARINA_VK_PRESENT value the swapchain follows: immediate while DLSS Frame Generation runs (Streamline's DLSS-G
+// paces the real and generated frames it presents itself; a vsync'd or mailbox swapchain under it adds latency and
+// drops generated frames), else the setting. The menu shows the row fixed at Immediate then (ui/menu.cpp tab_screen).
+const char *gfx_present_setting(void) { return vk_dlssg_active() ? "immediate" : cfg_value("REKARINA_VK_PRESENT"); }
+
 // Present path (g_pl held): a settings change (cfg_version) reaches the window thread, which applies a changed size or
-// fullscreen; a changed REKARINA_VK_PRESENT rebuilds the swapchain at this present.
+// fullscreen; a changed REKARINA_VK_PRESENT (or DLSS Frame Generation turned on or off) rebuilds the swapchain at this
+// present.
 static void window_settings_live(void) {
     static unsigned seen;
     static int started;
@@ -340,7 +346,7 @@ static void window_settings_live(void) {
     if (started && v == seen) return;
     seen = v;
     res_fov_live();
-    const char *e = cfg_value("REKARINA_VK_PRESENT");
+    const char *e = gfx_present_setting();
     if (!started || strncmp(e, present, sizeof present - 1)) {
         snprintf(present, sizeof present, "%s", e);
         if (started) plat_xchg32(&g_dirty, 1);
@@ -364,7 +370,7 @@ static void window_settings_live(void) {
 static const char *g_present_got = "";   // the REKARINA_VK_PRESENT value of the mode the swapchain got; "" before one
 
 static VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd) {
-    const char *e = cfg_value("REKARINA_VK_PRESENT");
+    const char *e = gfx_present_setting();
     VkPresentModeKHR want = !strcmp(e, "mailbox") ? VK_PRESENT_MODE_MAILBOX_KHR
                           : !strcmp(e, "immediate") ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
     uint32_t n = 0;
@@ -387,7 +393,8 @@ static VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd) {
     static int logged = -1;   // the mode last logged: a change from the menu shows in the log
     if ((int)got != logged) {
         logged = (int)got;
-        rt_log("gfx: present mode %s (REKARINA_VK_PRESENT=%s)", name, e);
+        rt_log("gfx: present mode %s (REKARINA_VK_PRESENT=%s%s)", name, cfg_value("REKARINA_VK_PRESENT"),
+               vk_dlssg_active() ? ", immediate for DLSS Frame Generation" : "");
     }
     return got;
 }

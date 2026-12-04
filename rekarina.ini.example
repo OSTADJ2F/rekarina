@@ -140,7 +140,9 @@
 # set default to fullscreen = 1, window_size = 1280x800, output_res = 1280x800, render_scale = game, vk_present = fifo
 # and fps_limit = 40 (starting points, not measured yet). Read at start.
 # device_profile = auto
-# Presentation mode: mailbox (default when the driver offers it, vsync otherwise), fifo (vsync) or immediate.
+# Presentation mode: mailbox (default when the driver offers it, vsync otherwise), fifo (vsync) or immediate. While
+# DLSS Frame Generation runs the swapchain is immediate whatever this says (DLSS-G paces the frames it presents); the
+# value here applies again once it is off.
 # vk_present = mailbox
 # Window client area in screen pixels (640x360 to 7680x4320), and borderless fullscreen. Windows display scaling does
 # not apply: at 150% scale, 1920x1080 covers the area 1280x720 covers at 100%. F11 switches fullscreen and saves it

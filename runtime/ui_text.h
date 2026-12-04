@@ -314,6 +314,8 @@ typedef enum {
     UI_MENU_HDR_ADAPTATION_MAX_STOPS, UI_MENU_HDR_ADAPTATION_MAX_STOPS_DESC,
     // NVIDIA Reflex (vk_reflex.c / vk_dlssg.c)
     UI_MENU_REFLEX, UI_MENU_REFLEX_DESC, UI_MENU_REFLEX_BOOST, UI_MENU_REFLEX_FOR_FG,
+    // The presentation while DLSS Frame Generation runs (gfx_present.c)
+    UI_MENU_PRESENT_FOR_FG,
     // Ultrawide HUD anchoring and custom placement (wide_ui.c)
     UI_MENU_HUD_LAYOUT, UI_MENU_HUD_LAYOUT_DESC, UI_MENU_HUD_EDGES, UI_MENU_HUD_CENTER, UI_MENU_HUD_CUSTOM,
     UI_MENU_HUD_HEALTH_X, UI_MENU_HUD_HEALTH_Y, UI_MENU_HUD_HEALTH_SCALE,

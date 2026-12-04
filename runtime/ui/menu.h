@@ -84,6 +84,9 @@ unsigned gfx_window_dpi(void);                 // the window's DPI (96 at 100% d
 // The present mode the swapchain got, as a REKARINA_VK_PRESENT value ("fifo" when mailbox is missing); "" before the first
 // swapchain. Any thread.
 const char *gfx_window_present_mode(void);
+// The REKARINA_VK_PRESENT value the swapchain is made with: "immediate" while DLSS Frame Generation runs, else the
+// setting's (gfx_present.c). Any thread.
+const char *gfx_present_setting(void);
 
 #ifdef __cplusplus
 }

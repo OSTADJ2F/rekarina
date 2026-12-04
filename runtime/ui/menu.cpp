@@ -1125,7 +1125,7 @@ static const char *present_name(const char *mode) {
 // mailbox gets fifo); NULL when they agree or before the first swapchain.
 static const char *present_note(void) {
     const char *got = gfx_window_present_mode(), *name = present_name(got);
-    if (!*got || !strcmp(got, cfg_value("REKARINA_VK_PRESENT")) || !name) return nullptr;
+    if (!*got || !strcmp(got, gfx_present_setting()) || !name) return nullptr;
     static char note[96];
     snprintf(note, sizeof note, menu_text(UI_MENU_PRESENT_IN_USE), name);
     return note;
@@ -1202,7 +1202,15 @@ static void tab_screen(float scale, const MenuTarget *target) {
     row_window_size();
 #endif
     static const UiTextId present[] = {UI_MENU_PRESENT_MAILBOX, UI_MENU_PRESENT_VSYNC, UI_MENU_PRESENT_IMMEDIATE};
-    opt_choice("REKARINA_VK_PRESENT", UI_MENU_PRESENT, present, 3, UI_MENU_PRESENT_DESC, present_note());
+    if (vk_dlssg_active()) {
+        // DLSS Frame Generation paces the frames it presents: the swapchain is immediate while it runs
+        // (gfx_present.c gfx_present_setting), and the setting waits, unchanged, for it to be off again.
+        opt_disable_next(UI_MENU_PRESENT_FOR_FG);
+        opt_text_choice("##present_dlssg", UI_MENU_PRESENT, menu_text(UI_MENU_PRESENT_IMMEDIATE), present_note(),
+                        UI_MENU_PRESENT_DESC);
+    } else {
+        opt_choice("REKARINA_VK_PRESENT", UI_MENU_PRESENT, present, 3, UI_MENU_PRESENT_DESC, present_note());
+    }
 #ifdef GAME_OOT
     rows_framegen();
     opt_group(UI_MENU_INTERFACE_GROUP);

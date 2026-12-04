@@ -732,6 +732,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_REFLEX_DESC] = "Starts each frame as late as the GPU allows so input reaches the screen sooner. On + Boost keeps GPU clocks up for lower latency when CPU-bound. Applies at once.",
     [UI_MENU_REFLEX_BOOST] = "On + Boost",
     [UI_MENU_REFLEX_FOR_FG] = "kept on while DLSS Frame Generation is active",
+    [UI_MENU_PRESENT_FOR_FG] = "Immediate while DLSS Frame Generation runs: it paces its own frames",
     [UI_MENU_HUD_LAYOUT] = "HUD layout",
     [UI_MENU_HUD_LAYOUT_DESC] = "Where the gameplay HUD sits. Screen's edges anchors the hearts, buttons and minimap to the "
                                 "sides on ultrawide displays. Custom starts at the screen's edges and lets you move and "
