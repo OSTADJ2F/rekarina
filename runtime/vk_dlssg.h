@@ -35,6 +35,13 @@ VkResult vk_dlssg_get_images(VkDevice d, VkSwapchainKHR sc, uint32_t *n, VkImage
 VkResult vk_dlssg_acquire(VkDevice d, VkSwapchainKHR sc, uint64_t timeout, VkSemaphore sem, uint32_t *idx);
 VkResult vk_dlssg_present(VkQueue q, const VkPresentInfoKHR *pi);
 int vk_dlssg_interface_coverage_available(void);
+// The most generated frames per real frame DLSS-G takes here (1: 2X only, up to 5: 6X); 0 while it is not running or
+// the library predates Multi Frame Generation (interface version 7).
+int vk_dlssg_frames_max(void);
+// The RTX 40 multi frame generation unlock is armed in this run (rekarina_dlssg.dll, runtime/dlssg/mfg_unlock.cpp).
+int vk_dlssg_ada_unlocked(void);
+// The Vulkan device is an NVIDIA RTX 40 (Ada) GPU, by its PCI device id.
+int vk_dlssg_ada_card(void);
 int vk_dlssg_frame(VkCommandBuffer cb, VkExtent2D ext, VkImage hudless, VkImageView hudless_view, VkFormat hudless_fmt,
                     VkImage interface_coverage, VkImageView interface_coverage_view);
 // Frames are numbered by the game's presents (frame n ends with the n-th). Reflex's frame timing while active:

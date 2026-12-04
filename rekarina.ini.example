@@ -254,6 +254,15 @@
 # generation, any card). Either takes DLSS / DLAA's depth and motion vectors and turns dlaa on for itself; dlss where
 # DLSS Frame Generation cannot run (an RTX 20 or 30 card, an older driver) runs AMD's in its place. Read at start.
 # framegen = off
+# DLSS Frame Generation's frames shown per real frame: 2 (one generated frame) to 6 (five). Above 2 is DLSS Multi Frame
+# Generation: RTX 50 cards run it, RTX 40 cards with dlssg_ada_mfg; elsewhere the game uses the most the card takes.
+# Changes apply live.
+# dlssg_multiplier = 2
+# RTX 40 cards: 1 patches NVIDIA's DLSS-G libraries in memory as they load (nothing on disk changes) so they generate
+# up to five frames per real frame, and corrects the interpolation so each generated frame sits at its own time instead
+# of all at the midpoint. Unofficial: NVIDIA offers Multi Frame Generation on RTX 50 only. 0 keeps the libraries as
+# they are (2X). Read at start.
+# dlssg_ada_mfg = 1
 # OoT: separate the HUD and overlay for supported DLSS Frame Generation. On by default; changes require a restart.
 # dlss_interface_recomposition = 1
 # NVIDIA Reflex low latency (NVIDIA GPUs with VK_NV_low_latency2 or Streamline): 0 = off, 1 = on, 2 = on + boost

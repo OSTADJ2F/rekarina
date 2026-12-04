@@ -26,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'runtime' / 'dlssg' / 'nx2_sl.cpp'
+SOURCES = [SOURCE, ROOT / 'runtime' / 'dlssg' / 'mfg_unlock.cpp']   # the DLL's translation units
 HEADER = ROOT / 'runtime' / 'dlssg' / 'nx2_sl.h'
 UCRT = Path(r'C:\msys64\ucrt64\bin')
 
@@ -122,7 +123,7 @@ def main():
     a.out.parent.mkdir(parents=True, exist_ok=True)
     cmd = [str(cxx), '--target=x86_64-w64-mingw32', '-std=c++17', '-O2', '-Wall', '-Wno-invalid-offsetof',
            '-DNOMINMAX', '-DWIN32_LEAN_AND_MEAN', '-shared', '-static', '-s',
-           f'-I{sl}', f'-I{a.vulkan}', f'-I{SOURCE.parent}', str(SOURCE), '-o', str(a.out)]
+           f'-I{sl}', f'-I{a.vulkan}', f'-I{SOURCE.parent}', *map(str, SOURCES), '-o', str(a.out)]
     r = subprocess.run(cmd)
     if r.returncode or not a.out.is_file():
         sys.exit(f'build_dlssg: the build failed ({r.returncode})')

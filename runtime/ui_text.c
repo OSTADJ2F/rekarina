@@ -733,6 +733,20 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_REFLEX_BOOST] = "On + Boost",
     [UI_MENU_REFLEX_FOR_FG] = "kept on while DLSS Frame Generation is active",
     [UI_MENU_PRESENT_FOR_FG] = "Immediate while DLSS Frame Generation runs: it paces its own frames",
+    [UI_MENU_DLSSG_MULT] = "DLSS frame multiplier",
+    [UI_MENU_DLSSG_MULT_DESC] = "Frames shown for each frame the game draws. 2X adds one generated frame; 3X to 6X are "
+                                "DLSS Multi Frame Generation (RTX 50, and RTX 40 with the unlock below). More frames "
+                                "look smoother on a high refresh rate display but cost GPU time and add a little "
+                                "latency. Applies at once.",
+    [UI_MENU_DLSSG_MULT_2X] = "2X only on this card",
+    [UI_MENU_DLSSG_MULT_ADA_OFF] = "3X and above need the RTX 40 unlock",
+    [UI_MENU_DLSSG_MULT_FAILED] = "RTX 40 unlock did not apply (the dlssg lines of the log say why)",
+    [UI_MENU_DLSSG_ADA_MFG] = "RTX 40 multi frame unlock",
+    [UI_MENU_DLSSG_ADA_MFG_DESC] = "Lets an RTX 40 card run DLSS Multi Frame Generation (3X to 6X), which NVIDIA offers "
+                                   "on RTX 50 only. NVIDIA's libraries are patched in memory when the game starts "
+                                   "(nothing on disk changes), and each generated frame is placed at its own time "
+                                   "between the real ones. Unofficial: pacing can be less even than on RTX 50. After a "
+                                   "restart.",
     [UI_MENU_HUD_LAYOUT] = "HUD layout",
     [UI_MENU_HUD_LAYOUT_DESC] = "Where the gameplay HUD sits. Screen's edges anchors the hearts, buttons and minimap to the "
                                 "sides on ultrawide displays. Custom starts at the screen's edges and lets you move and "
