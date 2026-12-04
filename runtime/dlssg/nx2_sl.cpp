@@ -15,6 +15,7 @@
 #include <windows.h>
 
 #include <array>
+#include <atomic>
 #include <stdio.h>
 #include <string.h>
 
@@ -77,6 +78,13 @@ uint64_t g_presented, g_shown;
 // plugin's maximum (DLSSGState::numFramesToGenerateMax, read after each present and on demand; 0 unknown).
 int g_frames_want = 1, g_frames = 1, g_frames_cap;
 unsigned g_frames_refused;   // a count the plugin refused falls back to one generated frame until the wanted one changes
+std::atomic<int> g_frames_now;   // nx2sl_frames_now: generated frames in effect, 0 while off (read by the game's pacer)
+// DLSSGState::status, asked after each present. The SDK's guide (ProgrammingGuideDLSS_G, "How to check for runtime
+// errors") has generation turned off while it is not eOk, or DLSS-G tints the picture pink. A failure holds generation
+// off for kStatusHold presents, then it is tried again (a failure can pass, Reflex not yet seen at the start).
+constexpr unsigned kStatusHold = 300;
+uint32_t g_status;
+unsigned g_status_hold, g_status_said;
 
 void say(const char *fmt, ...) {
     if (!g_log) return;
@@ -92,6 +100,17 @@ void sl_log(sl::LogType type, const char *msg) {
     if (type == sl::LogType::eInfo) return;   // only warnings and errors reach the game's log
     static int n;
     if (n++ < 200) say("dlssg: streamline %s: %s", type == sl::LogType::eError ? "error" : "warning", msg);
+}
+
+void say_status(uint32_t s) {
+    if (g_status_said++ >= 16) return;
+    if (!s) return say("dlssg: status ok again");
+    char why[160] = "";
+    static const char *const names[] = {"output resolution too low", "Reflex not detected", "HDR format not supported",
+                                        "common constants invalid", "back buffer index not asked"};
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
+        if (s & (1u << i)) snprintf(why + strlen(why), sizeof why - strlen(why), "%s%s", *why ? ", " : "", names[i]);
+    say("dlssg: status %u (%s): frame generation held off for %u presents", s, *why ? why : "unknown", kStatusHold);
 }
 
 template <class T> T *proc(const char *name) { return reinterpret_cast<T *>(GetProcAddress(g_mod, name)); }
@@ -229,6 +248,8 @@ extern "C" NX2SL_API int nx2sl_mfg_unlock(Nx2SlLog log) {
 
 extern "C" NX2SL_API int nx2sl_frames_max(void) { return frames_max(); }
 
+extern "C" NX2SL_API int nx2sl_frames_now(void) { return g_frames_now.load(std::memory_order_relaxed); }
+
 extern "C" NX2SL_API void nx2sl_set_frames(int generated) {
     generated = generated < 1 ? 1 : generated > 5 ? 5 : generated;
     if (generated != g_frames_want) g_frames_refused = 0;
@@ -271,6 +292,7 @@ extern "C" NX2SL_API int nx2sl_frame_with_interface(VkCommandBuffer cb, const Nx
     if (g_available != 1) return 0;
     sl::FrameToken *t = token(frame);
     if (!t) return 0;
+    if (g_status_hold) enable = 0;   // a failed status (nx2sl_present_marker)
     sl::ViewportHandle vp(0);
     const bool valid_inputs = enable && depth && mv && cam;
     bool recompose = valid_inputs && hudless && interface_coverage &&
@@ -299,7 +321,8 @@ extern "C" NX2SL_API int nx2sl_frame_with_interface(VkCommandBuffer cb, const Nx
         c.cameraFar = cam->zfar;
         c.cameraFOV = cam->fov_y;
         c.cameraAspectRatio = cam->aspect;
-        c.depthInverted = sl::Boolean::eFalse;
+        // the same depth as DLSS's (the guide asks for the same depth data and constants for both)
+        c.depthInverted = cam->depth_inverted ? sl::Boolean::eTrue : sl::Boolean::eFalse;
         c.cameraMotionIncluded = sl::Boolean::eTrue;
         c.motionVectors3D = sl::Boolean::eFalse;
         c.reset = cam->reset || g_recomposition != recompose || metadata_changed ? sl::Boolean::eTrue : sl::Boolean::eFalse;
@@ -376,13 +399,14 @@ extern "C" NX2SL_API int nx2sl_frame_with_interface(VkCommandBuffer cb, const Nx
             r = p_dlssg_options(vp, o);
             say("dlssg: frame generation retry without interface recomposition (%d), keeping UI inputs", (int)r);
         }
-        if (r != sl::Result::eOk) return 0;
+        if (r != sl::Result::eOk) return g_frames_now.store(g_mode == 1 ? g_frames : 0, std::memory_order_relaxed), 0;
         if (recompose != g_recomposition) say("dlssg: interface recomposition %s", recompose ? "on" : "off");
         g_recomposition = recompose;
         g_recomposition_metadata = recompose ? metadata : RecompositionMetadata{};
         g_mode = enable != 0;
         g_frames = frames;
     }
+    g_frames_now.store(g_mode == 1 ? g_frames : 0, std::memory_order_relaxed);
     return 1;
 }
 
@@ -403,6 +427,11 @@ extern "C" NX2SL_API void nx2sl_present_marker(int after, uint32_t frame) {
     if (!p_dlssg_state || p_dlssg_state(sl::ViewportHandle(0), s, nullptr) != sl::Result::eOk) return;
     g_shown += s.numFramesActuallyPresented;
     if (s.numFramesToGenerateMax) g_frames_cap = (int)s.numFramesToGenerateMax;
+    const uint32_t status = (uint32_t)s.status;
+    if (g_status_hold) g_status_hold--;
+    if (status != g_status) say_status(status);
+    g_status = status;
+    if (status && g_mode == 1 && !g_status_hold) g_status_hold = kStatusHold;
     if (g_presented == 600 || g_presented % 3600 == 0)
         say("dlssg: %llu frames, %u presented per frame, status %u", (unsigned long long)g_presented,
             s.numFramesActuallyPresented, (unsigned)s.status);
@@ -418,6 +447,8 @@ extern "C" NX2SL_API void nx2sl_shutdown(void) {
     g_recomposition = false;
     g_recomposition_metadata = {};
     g_frames = 1, g_frames_cap = 0, g_frames_refused = 0;
+    g_frames_now.store(0, std::memory_order_relaxed);
+    g_status = 0, g_status_hold = 0;
 }
 
 extern "C" NX2SL_API int nx2sl_sr_available(void) {
