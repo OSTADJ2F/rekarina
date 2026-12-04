@@ -235,9 +235,16 @@ static int frames_max() {
 extern "C" NX2SL_API int nx2sl_mfg_unlock(Nx2SlLog log, int flags) {
     if (log) g_log = log;
     char name[256];
-    if (!mfg::ada_present(name, sizeof name)) {
-        say("dlssg: mfg: no RTX 40 card (or a newer NVIDIA card is present): the RTX 40 unlock stays off");
+    switch (mfg::ada_present(name, sizeof name)) {
+    case mfg::kNewerPresent:
+        say("dlssg: mfg: %s: RTX 50 or newer, which runs DLSS Multi Frame Generation itself: the RTX 40 unlock stays off",
+            name);
         return 0;
+    case mfg::kNoAda:
+        say("dlssg: mfg: no RTX 40 card: the RTX 40 unlock stays off");
+        return 0;
+    case mfg::kAdaOnly:
+        break;
     }
     const int armed = mfg::arm(g_log, flags & NX2SL_MFG_SOFT_PACING);
     say("dlssg: mfg: %s: RTX 40 multi frame generation unlock %s", name, armed ? "armed" : "not available");

@@ -626,17 +626,28 @@ VOID CALLBACK on_load(ULONG reason, const LoadedData *data, PVOID) {
 
 }  // namespace
 
-int ada_present(char *name, unsigned size) {
+// NVIDIA's PCI device ids rise with each generation. Ada's run from 0x2680 (AD102: 0x2684 RTX 4090) through AD103
+// (0x2702..), AD104 (0x2782..), AD106 (0x2803..) and AD107 (0x2882.., laptop and workstation parts up to 0x28F8);
+// Blackwell's start at 0x2900 (GB100) and take in every RTX 50 part (GB202 0x2B85 RTX 5090, GB203 0x2C02, GB206
+// 0x2D04, GB207 0x2D83, GB205 0x2F04), so every id from 0x2900 is Blackwell or later. Hopper (0x2330..) and older
+// cards sit below 0x2680.
+Gen generation(unsigned vendor, unsigned device) {
+    if (vendor != 0x10de) return kOther;
+    if (device >= 0x2900) return kNewer;
+    return device >= 0x2680 ? kAda : kOther;
+}
+
+Machine ada_present(char *name, unsigned size) {
     if (size) *name = 0;
     HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
-    if (!dxgi) return 0;
+    if (!dxgi) return kNoAda;
     typedef HRESULT(WINAPI * CreateFactory)(REFIID, void **);
     auto create = reinterpret_cast<CreateFactory>(reinterpret_cast<void *>(GetProcAddress(dxgi, "CreateDXGIFactory1")));
     // IDXGIFactory1, without the DXGI headers: the vtable slots used are EnumAdapters1 (12) and, on the adapter,
     // GetDesc1 (10), Release (2)
     static const GUID factory_iid = {0x770aae78, 0xf26f, 0x4dba, {0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}};
     void *factory = nullptr;
-    int ada = 0, newer = 0;
+    bool ada = false, newer = false;
     if (create && SUCCEEDED(create(factory_iid, &factory)) && factory) {
         struct Desc1 {
             WCHAR Description[128];
@@ -655,21 +666,19 @@ int ada_present(char *name, unsigned size) {
             void **av = *(void ***)adapter;
             Desc1 d;
             memset(&d, 0, sizeof d);
-            if (SUCCEEDED(((GetDesc1)av[10])(adapter, &d)) && d.VendorId == 0x10de && !(d.Flags & 2 /* software */)) {
-                // Ada's device ids: AD102 0x2684.., AD103 0x2702.., AD104 0x2782.., AD106 0x2803.., AD107 0x2882..;
-                // Blackwell's start at 0x2900 (GB202 0x2B85).
-                if (d.DeviceId >= 0x2680 && d.DeviceId < 0x2900) {
-                    if (!ada && size) WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, (int)size, nullptr, nullptr);
-                    ada = 1;
-                } else if (d.DeviceId >= 0x2900) {
-                    newer = 1;
-                }
+            if (SUCCEEDED(((GetDesc1)av[10])(adapter, &d)) && !(d.Flags & 2 /* software */)) {
+                const Gen g = generation(d.VendorId, d.DeviceId);
+                // the name logged: the newer card's when there is one (it decides), else the first Ada card's
+                if (size && ((g == kNewer && !newer) || (g == kAda && !ada && !newer)))
+                    WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, name, (int)size, nullptr, nullptr);
+                if (g == kAda) ada = true;
+                if (g == kNewer) newer = true;
             }
             ((Release)av[2])(adapter);
         }
         ((Release)fv[2])(factory);
     }
-    return ada && !newer;
+    return newer ? kNewerPresent : ada ? kAdaOnly : kNoAda;
 }
 
 int arm(Nx2SlLog log, int soft_pacing) {

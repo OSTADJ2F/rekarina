@@ -60,7 +60,8 @@ static struct {
     PFN_nx2sl_mfg_unlock mfg_unlock;   // interface version 7 and later (NULL before)
     PFN_nx2sl_frames_max frames_max;
     PFN_nx2sl_set_frames set_frames;
-    int ada_unlock;     // the RTX 40 multi frame generation unlock is armed (REKARINA_DLSSG_ADA_MFG)
+    int ada_tried;      // the RTX 40 multi frame generation unlock was asked for at start (REKARINA_DLSSG_ADA_MFG)
+    int ada_unlock;     // and is armed: an RTX 40 card and no RTX 50 or later one (nx2sl_mfg_unlock)
     uint32_t game;   // the game's presents (vk_dlssg_game_present)
     uint32_t cur;    // the frame the present thread blits and presents next (vk_dlssg_present_frame)
     uint32_t started;      // the last frame vk_dlssg_frame_start started
@@ -222,9 +223,12 @@ int vk_dlssg_early(void) {
             if (GetFileAttributesW(sldlss) == INVALID_FILE_ATTRIBUTES) sr = 0;
         }
         int fg = 1;
-        // RTX 40: before slInit loads Streamline's DLSS-G plugin, so its patches go in as it and the provider load
-        if (S.mfg_unlock && cfg_bool("REKARINA_DLSSG_ADA_MFG"))
+        // RTX 40: before slInit loads Streamline's DLSS-G plugin, so its patches go in as it and the provider load. The
+        // library arms nothing on a machine with an RTX 50 or later card, which takes DLSS-G's own path.
+        if (S.mfg_unlock && cfg_bool("REKARINA_DLSSG_ADA_MFG")) {
+            S.ada_tried = 1;
             S.ada_unlock = S.mfg_unlock(sl_line, cfg_bool("REKARINA_DLSSG_ADA_SOFT_PACING") ? NX2SL_MFG_SOFT_PACING : 0);
+        }
         if (!S.init(dir, sl_line, sr, fg)) {
 #ifdef GAME_OOT
             fg_guard_disarm(FG_GUARD_DLSS);
@@ -464,10 +468,10 @@ uint64_t vk_dlssg_shown(void) { return vk_dlssg_active() ? S.shown() : 0; }
 int vk_dlssg_interface_coverage_available(void) { return S.active && S.frame_with_interface; }
 
 int vk_dlssg_frames_max(void) { return S.active && S.frames_max ? S.frames_max() : 0; }
-int vk_dlssg_ada_unlocked(void) { return S.active && S.ada_unlock; }
+int vk_dlssg_ada_tried(void) { return S.ada_tried; }
 
-// Ada's PCI device ids run from 0x2680 (AD102) to the AD107 parts below 0x2900, where Blackwell's start
-// (runtime/dlssg/mfg_unlock.cpp ada_present reads DXGI's list the same way before the Vulkan device exists).
+// Ada's PCI device ids run from 0x2680 (AD102) to the AD107 parts below 0x2900, where Blackwell's start (the same
+// ranges as runtime/dlssg/mfg_unlock.cpp generation, which reads DXGI's list before the Vulkan device exists).
 int vk_dlssg_ada_card(void) {
     const VkCtx *c = vk_ctx();
     return c && c->props.vendorID == 0x10de && c->props.deviceID >= 0x2680 && c->props.deviceID < 0x2900;

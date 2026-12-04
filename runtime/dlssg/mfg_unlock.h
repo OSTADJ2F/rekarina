@@ -10,9 +10,17 @@
 
 namespace mfg {
 
-// 1 when the machine has an NVIDIA RTX 40 (Ada) GPU and no newer NVIDIA GPU, through DXGI's adapter list; name: the
-// Ada adapter's description (UTF-8), for the log.
-int ada_present(char *name, unsigned size);
+// A GPU's generation as the unlock sees it, from its PCI vendor and device ids: an RTX 40 (Ada) card, which the unlock
+// is for; an RTX 50 (Blackwell) or later card, which runs DLSS-G's multi frame generation on its own; anything else.
+enum Gen { kOther, kAda, kNewer };
+Gen generation(unsigned vendor, unsigned device);
+
+// What DXGI's adapter list holds. kAdaOnly: an RTX 40 card and no newer NVIDIA card, the one case the unlock arms in.
+// kNewerPresent: an RTX 50 or later card, with or without an RTX 40 one: the patches are process-wide (the provider and
+// the plugin serve every device) and would take DLSS-G's own path from the newer card, so they stay out. name: the
+// deciding adapter's description (UTF-8), for the log.
+enum Machine { kNoAda, kAdaOnly, kNewerPresent };
+Machine ada_present(char *name, unsigned size);
 
 // Watches for the DLSS-G provider and plugin to load (LdrRegisterDllNotification) and patches each as it is mapped,
 // before its code runs. Called before slInit, which loads the plugin; NGX loads the provider with the device. 1 when

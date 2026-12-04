@@ -72,7 +72,7 @@ bool tab_cheats(float scale);        // ui/cheats_tab.cpp; true: restart into th
 const char *vk_dlssg_off_why(void);  // vk_dlssg.c: why DLSS Frame Generation asked at start is not running
 int vk_dlssg_active(void);           // vk_dlssg.c: DLSS Frame Generation is actively generating frames
 int vk_dlssg_frames_max(void);       // vk_dlssg.c: the most generated frames per real frame; 0 while not running
-int vk_dlssg_ada_unlocked(void);     // vk_dlssg.c: the RTX 40 multi frame generation unlock is armed
+int vk_dlssg_ada_tried(void);        // vk_dlssg.c: the RTX 40 multi frame generation unlock was asked for at start
 int vk_dlssg_ada_card(void);         // vk_dlssg.c: the device is an RTX 40 card
 #ifdef GAME_OOT
 uint32_t oot_sun_shadow_size(void);   // oot_sunfit.c: the map's size in effect, 0 while not known
@@ -1516,8 +1516,10 @@ static void tab_screen(float scale, const MenuTarget *target) {
 }
 
 // DLSS Multi Frame Generation: the frames shown per real frame, as far as DLSS-G takes them here (vk_dlssg_frames_max:
-// five generated frames on RTX 50, and on RTX 40 with the unlock). While DLSS-G is not running yet (it starts with the
-// game) every count is listed; the library clamps the choice to what the card takes.
+// what DLSS-G itself reports on RTX 50, and on RTX 40 with the unlock). While DLSS-G is not running yet (it starts with
+// the game) every count is listed; the library clamps the choice to what the card takes. On RTX 40 with 2X only: the
+// unlock is off, was asked for at start and did not apply (the log says why, an RTX 50 card beside it among them), or
+// was turned on since.
 static void row_dlssg_multiplier(void) {
     static const char *const values[] = {"2", "3", "4", "5", "6"};
     static const char *const names[] = {"2X", "3X", "4X", "5X", "6X"};
@@ -1532,7 +1534,7 @@ static void row_dlssg_multiplier(void) {
     // 2X only: why, and nothing to choose
     const UiTextId why = !vk_dlssg_ada_card()               ? UI_MENU_DLSSG_MULT_2X
                          : !cfg_bool("REKARINA_DLSSG_ADA_MFG") ? UI_MENU_DLSSG_MULT_ADA_OFF
-                         : vk_dlssg_ada_unlocked()            ? UI_MENU_DLSSG_MULT_FAILED
+                         : vk_dlssg_ada_tried()               ? UI_MENU_DLSSG_MULT_FAILED
                                                               : UI_MENU_AFTER_RESTART;
     opt_disable_next(why);
     opt_text_choice("##dlssg_multiplier", UI_MENU_DLSSG_MULT, names[0], nullptr, UI_MENU_DLSSG_MULT_DESC);

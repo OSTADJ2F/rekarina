@@ -261,7 +261,8 @@
 # RTX 40 cards: 1 patches NVIDIA's DLSS-G libraries in memory as they load (nothing on disk changes) so they generate
 # up to five frames per real frame, and corrects the interpolation so each generated frame sits at its own time instead
 # of all at the midpoint. Unofficial: NVIDIA offers Multi Frame Generation on RTX 50 only. 0 keeps the libraries as
-# they are (2X). Read at start.
+# they are (2X). A PC with an RTX 50 or later card is left to NVIDIA's own Multi Frame Generation: nothing is patched
+# there, even beside an RTX 40 card. Read at start.
 # dlssg_ada_mfg = 1
 # RTX 40 cards with dlssg_ada_mfg: 1 has Streamline space the frames with its own software pacer, as it does for older
 # DLSS-G models. 0 leaves the spacing to the display's flip metering, which RTX 50 cards do in hardware; the RTX 40
