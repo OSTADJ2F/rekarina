@@ -16,8 +16,9 @@ int ada_present(char *name, unsigned size);
 
 // Watches for the DLSS-G provider and plugin to load (LdrRegisterDllNotification) and patches each as it is mapped,
 // before its code runs. Called before slInit, which loads the plugin; NGX loads the provider with the device. 1 when
-// armed.
-int arm(Nx2SlLog log);
+// armed. soft_pacing: the plugin spaces the frames with its software pacer instead of leaving it to the display's flip
+// metering, which the RTX 40 driver accepts but does not apply (mfg_unlock.cpp, patch 4).
+int arm(Nx2SlLog log, int soft_pacing);
 
 // What the load notification does with one mapped image: patches it when its path names the DLSS-G provider or plugin.
 // arm runs it over the modules already loaded; the offline test runs it on images mapped without their code.

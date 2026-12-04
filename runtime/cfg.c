@@ -216,7 +216,7 @@ static const char *const known[] = {
     "SHOTS_FULL", "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "TEX_OVER", "FOLD_MAP", "FOLD_SUBMIT_SLOT", "FOLD_SLEEP", "FOLD_AP_SPIN", "AP_SPIN_US", "SUBMIT_PRIO", "SPLIT_DRAWS", "SPLIT_IN_PASS", "SPLIT_US", "STICK_DEADZONE", "STICK_SENS", "STICK_SENS_PATCH",
     "SWKBD_ANSWER",
     "FSR_VERSION", "CS_KEEP", "MOVIE_UNET", "MESH_INDICES", "MESH_TASK", "VRAM_BUDGET_MB", "VMA_DUMP", "SNAP_RING_MB", "TEX_EVICT_CLASS", "TPOOL_HIDE", "POOLTAB", "VMA_BLOCK_MB", "TEX_SUBALLOC_KB",
-    "SWKBD_TEST", "TEST_PAD", "UPDATE_CHECK", "TEST_PREPARE_SHADERS", "TEST_STALL", "FIXED_SCENE", "FRAMEGEN", "DLSSG_MULTIPLIER", "DLSSG_ADA_MFG", "REFLEX", "REFLEX_LOG", "GAME_ASPECT", "GAME_RES", "SCENE_SCALE", "SHADOW_COMPARE", "TAA", "TEX_ALIAS", "TEX_MEMO", "TEX_QUALITY", "TEX_SAME_REG", "DLAA_WARM", "DLAA_SHARPEN", "TPOOL_PUMP_MS", "MOVIE_FPS", "TEX_VRAM_PRESSURE", "TIMER_1MS", "PROCESS_PRIORITY", "RENDER_CORE", "GPU_LOAD_ZERO", "GPU_PASSTIME", "OQLOG", "PRED_ZERO", "RES_GUARD", "TPOOL", "TPOOL_MS", "TPOOL_REGBITS", "PAR_UB_JOIN", "HEAP_CHECK", "EVICT_QUIET", "USNAP_HELD_LOCK", "TPOOL_OLD_MS", "EVICT_HOLD_MS", "PRESSURE_KEEP_USED", "TRACE", "TXD_TRANSPOSE", "UBO_SNAPSHOT", "UPSCALER", "VK_DYN_A2C", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
+    "SWKBD_TEST", "TEST_PAD", "UPDATE_CHECK", "TEST_PREPARE_SHADERS", "TEST_STALL", "FIXED_SCENE", "FRAMEGEN", "DLSSG_MULTIPLIER", "DLSSG_ADA_MFG", "DLSSG_ADA_SOFT_PACING", "REFLEX", "REFLEX_LOG", "GAME_ASPECT", "GAME_RES", "SCENE_SCALE", "SHADOW_COMPARE", "TAA", "TEX_ALIAS", "TEX_MEMO", "TEX_QUALITY", "TEX_SAME_REG", "DLAA_WARM", "DLAA_SHARPEN", "TPOOL_PUMP_MS", "MOVIE_FPS", "TEX_VRAM_PRESSURE", "TIMER_1MS", "PROCESS_PRIORITY", "RENDER_CORE", "GPU_LOAD_ZERO", "GPU_PASSTIME", "OQLOG", "PRED_ZERO", "RES_GUARD", "TPOOL", "TPOOL_MS", "TPOOL_REGBITS", "PAR_UB_JOIN", "HEAP_CHECK", "EVICT_QUIET", "USNAP_HELD_LOCK", "TPOOL_OLD_MS", "EVICT_HOLD_MS", "PRESSURE_KEEP_USED", "TRACE", "TXD_TRANSPOSE", "UBO_SNAPSHOT", "UPSCALER", "VK_DYN_A2C", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
     "VK_PRESENT", "VK_RECORDER", "VK_SSBO_ALIGN", "VK_SUBGROUP", "VK_SUBGROUP_PIN", "VK_VALIDATION", "VOICE_LANG", "VOLUME", "VRAM_HEADROOM", "VS_OUTS",
     "WALK_KEY", "WALK_SCALE", "STICK_DASH", "DASH_KEY", "DASH_PATCH", "DASH_LOG", "WB_EXACT", "WB_FENCE_LIMIT", "WB_MERGE", "WINDOW_SIZE", "XLATE", "XLATE_ID", "XLATE_KEEP", "XLATE_PROCS",
     "ZSTD_CHECK", "ZSTD_NATIVE",
@@ -240,7 +240,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"HDR_LOCAL_EXPOSURE", "display"},
     {"HDR_ADAPTATION_TARGET", "display"}, {"HDR_ADAPTATION_MIN_STOPS", "display"}, {"HDR_ADAPTATION_MAX_STOPS", "display"},
     {"DLAA", "display"}, {"DLSS", "display"}, {"DLSS_PRESET", "display"}, {"FSR_VERSION", "display"}, {"FXAA", "display"},
-    {"TAA", "display"}, {"FRAMEGEN", "display"}, {"DLSSG_MULTIPLIER", "display"}, {"DLSSG_ADA_MFG", "display"}, {"SKIN_MOTION", "display"}, {"REFLEX", "display"}, {"GAME_ASPECT", "display"}, {"GAME_RES", "display"},
+    {"TAA", "display"}, {"FRAMEGEN", "display"}, {"DLSSG_MULTIPLIER", "display"}, {"DLSSG_ADA_MFG", "display"}, {"DLSSG_ADA_SOFT_PACING", "display"}, {"SKIN_MOTION", "display"}, {"REFLEX", "display"}, {"GAME_ASPECT", "display"}, {"GAME_RES", "display"},
     {"HUD_LAYOUT", "display"}, {"HUD_HEALTH_X", "display"}, {"HUD_HEALTH_Y", "display"}, {"HUD_HEALTH_SCALE", "display"},
     {"HUD_BUTTONS_X", "display"}, {"HUD_BUTTONS_Y", "display"}, {"HUD_BUTTONS_SCALE", "display"},
     {"HUD_MINIMAP_X", "display"}, {"HUD_MINIMAP_Y", "display"}, {"HUD_MINIMAP_SCALE", "display"},
@@ -459,8 +459,10 @@ static const CfgMeta metas[] = {
     {"FRAMEGEN", "off", "off|fsr3|dlss", RESTART},
 #endif
     // DLSS Multi Frame Generation: the frames shown per real frame (vk_dlssg.c frames_sync), and its unlock on RTX 40
-    // cards, which patches NVIDIA's libraries as they load at start (runtime/dlssg/mfg_unlock.cpp)
+    // cards, which patches NVIDIA's libraries as they load at start (runtime/dlssg/mfg_unlock.cpp), with or without the
+    // plugin's software pacer in place of flip metering
     {"DLSSG_MULTIPLIER", "2", "2|3|4|5|6", LIVE}, {"DLSSG_ADA_MFG", "1", "0|1", RESTART},
+    {"DLSSG_ADA_SOFT_PACING", "1", "0|1", RESTART},
     {"REFLEX", "1", "0|1|2", LIVE}, {"BIND_SKIP", "1", "0|1", RESTART}, {"SHADER_MEMO", "1", "0|1", RESTART}, {"PIPE_MEMO", "1", "0|1", RESTART}, {"TEX_MEMO", "1", "0|1", RESTART},
     {"DESC_TEMPLATE", "1", "0|1", RESTART},
     {"PUSH_SKIP", "1", "0|1", RESTART}, {"SPLIT_DRAWS", "16", "0..1000", RESTART}, {"REPLAY_THREADS", "0", "0..12", RESTART},

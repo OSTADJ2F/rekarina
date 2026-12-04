@@ -97,8 +97,10 @@ typedef uint64_t (*PFN_nx2sl_shown)(void);
 typedef void (*PFN_nx2sl_shutdown)(void);
 // Version 7. Before nx2sl_init: on an RTX 40 (Ada) machine, patches DLSS-G's provider and Streamline's plugin in memory
 // as they load so they generate more than one frame (mfg_unlock.h); 1 when armed, 0 on another GPU or when the loader
-// gives no notifications.
-typedef int (*PFN_nx2sl_mfg_unlock)(Nx2SlLog log);
+// gives no notifications. flags: NX2SL_MFG_SOFT_PACING has Streamline's plugin space the frames with its software pacer
+// instead of leaving it to the display's flip metering, which the RTX 40 driver accepts but does not apply.
+#define NX2SL_MFG_SOFT_PACING 1
+typedef int (*PFN_nx2sl_mfg_unlock)(Nx2SlLog log, int flags);
 // The most generated frames per real frame DLSS-G takes here (1: 2X only; 3: up to 4X; 5: up to 6X); 1 before the
 // device or without DLSS-G. On an armed RTX 40 machine, more than 1 only when every patch applied.
 typedef int (*PFN_nx2sl_frames_max)(void);

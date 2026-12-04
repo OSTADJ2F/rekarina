@@ -46,6 +46,21 @@
 //          3B CA                cmp   ecx, edx
 //          0F 42 D1             cmovb edx, ecx
 //      The cmovb becomes three nops, so the plugin keeps its compiled maximum (5 generated frames, 6X, in 2.14).
+//   4. With software pacing (arm's soft_pacing, REKARINA_DLSSG_ADA_SOFT_PACING), the same plugin's choice of pacer:
+//      one byte of its DLSS-G context, 0 when the provider's frame generation model is version 2 or later and 1 when
+//      it finds an older one ("FG1 DLL has been detected: forcing flip-metering off"). At 0, once the driver has
+//      accepted VK_NV_present_metering for 30 frames, the plugin presents a real frame and its generated ones as soon
+//      as each is ready and leaves their spacing to the display's flip metering. At 1 it waits before each present
+//      until that frame's share of the real frame's interval; it still passes the metering request. RTX 50 cards
+//      meter flips in their display engine. The RTX 40 driver offers the extension and reports it accepted, yet
+//      PresentMon showed the frames reach the screen as they come: at 2X 8.4 and 2.4 ms apart, at 4X 9.5, 0.8, 2.0
+//      and 2.3 ms, at 6X 11.4, 1.1, 1.3, 2.2, 4.3 and 5.6 ms, under either Vulkan present method of the NVIDIA
+//      control panel. The software pacer spaced them evenly at every multiplier (2X to 6X). The write that keeps 0,
+//          81 FA 00 02 00 00    cmp  edx, 0x200        ; the model version
+//          0F 8C rel32          jl   <the FG1 check>
+//          40 88 /7 disp32      mov  byte [reg+disp], dil   ; 0: flip metering
+//      becomes mov byte [reg+disp], 1 (C6 /0 disp32 01, the same 7 bytes), the value the FG1 path itself writes there
+//      (found in the same plugin, which confirms the byte's meaning in this build).
 //
 // Verified offline against the files the game ships (DLSS-G 310.9.16, Streamline 2.14.16) and the driver's store copy
 // of the provider: each pattern occurs once, the kernel's PTX is 99626 bytes with 104 midpoint multiplies and one join
@@ -203,6 +218,67 @@ bool patch_clamp(const uint8_t *base, const wchar_t *path) {
     say("dlssg: mfg: plugin keeps its compiled maximum of %u generated frames (%ux) at RVA 0x%zx: %ls", max, max + 1,
         (size_t)(site + 7 - base), path);
     if ((int)max > g_plugin_max) g_plugin_max = (int)max;
+    return true;
+}
+
+// ---- 4. the plugin's pacer (the FG1 fallback ImDreamt's addon_streamline.inl forces; this match is our own)
+
+bool g_soft_pacing;
+
+// The model-version test and its write of 0 (flip metering), or the same site already rewritten to 1. *disp: the
+// context offset; *rm: the base register.
+bool pacing_matches(const uint8_t *p, uint32_t *disp, uint8_t *rm, bool *done) {
+    static const uint8_t test[] = {0x81, 0xFA, 0x00, 0x02, 0x00, 0x00, 0x0F, 0x8C};
+    if (memcmp(p, test, sizeof test)) return false;
+    const uint8_t *w = p + 12;
+    if (w[0] == 0x40 && w[1] == 0x88 && (w[2] >> 6) == 2 && ((w[2] >> 3) & 7) == 7 && (w[2] & 7) != 4) {
+        *rm = w[2] & 7, *done = false;
+    } else if (w[0] == 0xC6 && (w[1] >> 6) == 2 && ((w[1] >> 3) & 7) == 0 && (w[1] & 7) != 4 && w[6] == 1) {
+        *rm = w[1] & 7, *done = true;
+        memcpy(disp, w + 2, 4);
+        return true;
+    } else {
+        return false;
+    }
+    memcpy(disp, w + 3, 4);
+    return true;
+}
+
+bool patch_pacing(const uint8_t *base, const wchar_t *path) {
+    uint8_t *site = nullptr;
+    unsigned found = 0, fallback = 0;
+    uint32_t disp = 0;
+    uint8_t rm = 0;
+    bool done = false;
+    each_section(base, true, [&](uint8_t *code, size_t size) {
+        uint32_t d;
+        uint8_t r;
+        bool x;
+        for (size_t i = 0; i + 19 <= size; i++)
+            if (pacing_matches(code + i, &d, &r, &x)) found++, site = code + i + 12, disp = d, rm = r, done = x;
+    });
+    if (found != 1) {
+        say("dlssg: mfg: the plugin's pacer choice was not found once (%u): flip metering stays: %ls", found, path);
+        return false;
+    }
+    // the FG1 path's own write of 1 to the same byte: mov byte [any+disp], 1
+    each_section(base, true, [&](uint8_t *code, size_t size) {
+        for (size_t i = 0; i + 7 <= size; i++)
+            if (code[i] == 0xC6 && (code[i + 1] >> 6) == 2 && ((code[i + 1] >> 3) & 7) == 0 && (code[i + 1] & 7) != 4 &&
+                code[i + 6] == 1 && !memcmp(code + i + 2, &disp, 4) && code + i != site)
+                fallback++;
+    });
+    if (!fallback) {
+        say("dlssg: mfg: the plugin's software pacer fallback was not found: flip metering stays: %ls", path);
+        return false;
+    }
+    if (!done) {
+        uint8_t mov[7] = {0xC6, (uint8_t)(0x80 | rm), 0, 0, 0, 0, 0x01};
+        memcpy(mov + 2, &disp, 4);
+        if (!write(site, mov, sizeof mov, true)) return say("dlssg: mfg: VirtualProtect failed (%lu)", GetLastError()), false;
+    }
+    say("dlssg: mfg: plugin spaces the frames with its software pacer (context byte 0x%x) at RVA 0x%zx: %ls",
+        disp, (size_t)(site - base), path);
     return true;
 }
 
@@ -503,6 +579,7 @@ void seen(HMODULE base, const wchar_t *path, size_t len) {
     AcquireSRWLockExclusive(&g_lock);
     if (plugin) {
         if (!patch_clamp((const uint8_t *)base, p)) g_plugin_failed = true;
+        if (g_soft_pacing) patch_pacing((const uint8_t *)base, p);   // without it, the driver's metering (no failure)
     } else if (g_count < sizeof g_images / sizeof *g_images) {
         Image &img = g_images[g_count++];
         img = Image{base, true, false, false, false, file_version(base)};
@@ -595,8 +672,9 @@ int ada_present(char *name, unsigned size) {
     return ada && !newer;
 }
 
-int arm(Nx2SlLog log) {
+int arm(Nx2SlLog log, int soft_pacing) {
     g_log = log;
+    g_soft_pacing = soft_pacing != 0;
     if (g_armed) return 1;
     HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
     auto reg = ntdll ? reinterpret_cast<RegisterFn>(reinterpret_cast<void *>(GetProcAddress(ntdll, "LdrRegisterDllNotification")))

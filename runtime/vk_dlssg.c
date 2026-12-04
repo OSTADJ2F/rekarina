@@ -223,7 +223,8 @@ int vk_dlssg_early(void) {
         }
         int fg = 1;
         // RTX 40: before slInit loads Streamline's DLSS-G plugin, so its patches go in as it and the provider load
-        if (S.mfg_unlock && cfg_bool("REKARINA_DLSSG_ADA_MFG")) S.ada_unlock = S.mfg_unlock(sl_line);
+        if (S.mfg_unlock && cfg_bool("REKARINA_DLSSG_ADA_MFG"))
+            S.ada_unlock = S.mfg_unlock(sl_line, cfg_bool("REKARINA_DLSSG_ADA_SOFT_PACING") ? NX2SL_MFG_SOFT_PACING : 0);
         if (!S.init(dir, sl_line, sr, fg)) {
 #ifdef GAME_OOT
             fg_guard_disarm(FG_GUARD_DLSS);

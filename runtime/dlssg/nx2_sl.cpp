@@ -232,14 +232,14 @@ static int frames_max() {
     return max < 1 ? 1 : max > 5 ? 5 : max;
 }
 
-extern "C" NX2SL_API int nx2sl_mfg_unlock(Nx2SlLog log) {
+extern "C" NX2SL_API int nx2sl_mfg_unlock(Nx2SlLog log, int flags) {
     if (log) g_log = log;
     char name[256];
     if (!mfg::ada_present(name, sizeof name)) {
         say("dlssg: mfg: no RTX 40 card (or a newer NVIDIA card is present): the RTX 40 unlock stays off");
         return 0;
     }
-    const int armed = mfg::arm(g_log);
+    const int armed = mfg::arm(g_log, flags & NX2SL_MFG_SOFT_PACING);
     say("dlssg: mfg: %s: RTX 40 multi frame generation unlock %s", name, armed ? "armed" : "not available");
     return armed;
 }
