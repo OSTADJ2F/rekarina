@@ -60,7 +60,6 @@ static struct {
     PFN_nx2sl_mfg_unlock mfg_unlock;   // interface version 7 and later (NULL before)
     PFN_nx2sl_frames_max frames_max;
     PFN_nx2sl_set_frames set_frames;
-    PFN_nx2sl_frames_now frames_now;
     int ada_unlock;     // the RTX 40 multi frame generation unlock is armed (REKARINA_DLSSG_ADA_MFG)
     uint32_t game;   // the game's presents (vk_dlssg_game_present)
     uint32_t cur;    // the frame the present thread blits and presents next (vk_dlssg_present_frame)
@@ -192,7 +191,6 @@ int vk_dlssg_early(void) {
         S.mfg_unlock = (PFN_nx2sl_mfg_unlock)(void *)GetProcAddress(m, "nx2sl_mfg_unlock");
         S.frames_max = (PFN_nx2sl_frames_max)(void *)GetProcAddress(m, "nx2sl_frames_max");
         S.set_frames = (PFN_nx2sl_set_frames)(void *)GetProcAddress(m, "nx2sl_set_frames");
-        S.frames_now = (PFN_nx2sl_frames_now)(void *)GetProcAddress(m, "nx2sl_frames_now");
     }
     if (v < NX2SL_VERSION_OLDEST || v > NX2SL_VERSION || !S.init || !S.gipa || !S.gdpa || !S.available || !S.frame ||
         !S.marker || !S.sleep || !S.submit_end || !S.shown || !S.reflex) {
@@ -466,14 +464,6 @@ int vk_dlssg_interface_coverage_available(void) { return S.active && S.frame_wit
 
 int vk_dlssg_frames_max(void) { return S.active && S.frames_max ? S.frames_max() : 0; }
 int vk_dlssg_ada_unlocked(void) { return S.active && S.ada_unlock; }
-
-// The frames shown per frame the game draws while DLSS-G generates (2 to 6), 0 while it does not: the pacer's divisor
-// (frame_rate.c frame_step_cap_ns). Any thread.
-int vk_dlssg_generating(void) {
-    if (!S.active || !S.frames_now || !vk_dlssg_active()) return 0;
-    int n = S.frames_now();
-    return n > 0 ? n + 1 : 0;
-}
 
 // Ada's PCI device ids run from 0x2680 (AD102) to the AD107 parts below 0x2900, where Blackwell's start
 // (runtime/dlssg/mfg_unlock.cpp ada_present reads DXGI's list the same way before the Vulkan device exists).

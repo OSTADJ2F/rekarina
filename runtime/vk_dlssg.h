@@ -38,8 +38,6 @@ int vk_dlssg_interface_coverage_available(void);
 // The most generated frames per real frame DLSS-G takes here (1: 2X only, up to 5: 6X); 0 while it is not running or
 // the library predates Multi Frame Generation (interface version 7).
 int vk_dlssg_frames_max(void);
-// The frames shown per frame the game draws while DLSS-G generates (2 to 6), 0 while it does not. Any thread.
-int vk_dlssg_generating(void);
 // The RTX 40 multi frame generation unlock is armed in this run (rekarina_dlssg.dll, runtime/dlssg/mfg_unlock.cpp).
 int vk_dlssg_ada_unlocked(void);
 // The Vulkan device is an NVIDIA RTX 40 (Ada) GPU, by its PCI device id.

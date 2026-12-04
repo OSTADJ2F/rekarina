@@ -169,7 +169,6 @@ static void frame_limit_live(void) {
 }
 
 int vk_fg_generating(void);   // vk_fg.cpp
-int vk_dlssg_generating(void);   // vk_dlssg.c: 2 to 6 frames shown per frame drawn, 0 while DLSS-G does not generate
 
 // REKARINA_MOVIE_FPS (default 60, 0 off): the frame rate while a movie plays. A movie's event script counts the game's updates
 // as 60 Hz frames whatever the step: above 60 fps its narration lines start early, over one another, and the closing
@@ -198,24 +197,6 @@ uint64_t frame_step_cap_ns(void) {
     int mhz = movie_cap_hz();
     if (mhz) hz = mhz;   // above or below: the movie's script keeps its own 60 Hz count (movie_cap_hz)
     if (vk_fg_generating()) hz /= 2;   // frame generation shows two frames for each the game draws
-    else {
-        // DLSS's shows 2 to 6 (the multiplier in effect), so the limit is what the display gets: at 240 Hz and 6X the
-        // game draws 40 frames a second, not 240 with 1440 shown on a screen that takes 240 (the frames past the
-        // refresh are torn halves, and the GPU time they cost lowers the rate of the drawn frames). The drawn rate
-        // stays at least LIMIT_MIN_HZ: a multiplier too high for the screen then shows more frames than it refreshes
-        // rather than the game drawing fewer than 30.
-        int shown = vk_dlssg_generating();
-        if (shown > 1) {
-            const double drawn = hz / shown;
-            if (drawn < LIMIT_MIN_HZ && hz > LIMIT_MIN_HZ) {
-                static int said;
-                if (said++ < 3)
-                    rt_log("frame rate: %dX frame generation at a %.0f fps limit would draw %.0f fps; drawing %d", shown,
-                           hz, drawn, LIMIT_MIN_HZ);
-            }
-            hz = drawn < LIMIT_MIN_HZ ? (hz < LIMIT_MIN_HZ ? hz : LIMIT_MIN_HZ) : drawn;
-        }
-    }
     return (uint64_t)(1e9 / hz + 0.5);
 }
 

@@ -10,9 +10,9 @@
 // 5: Windows Streamline DLSS Super Resolution (nx2sl_sr_available, nx2sl_sr_evaluate_mode) and 4-arg nx2sl_init(dir, log, sr, fg)
 // so DLSS SR and live DLSS Frame Generation share one Streamline interposer session.
 // 6: optional per-frame interface coverage and recomposition.
-// 7: DLSS Multi Frame Generation: the generated frames per real frame (nx2sl_set_frames, nx2sl_frames_max,
-// nx2sl_frames_now) and its unlock on RTX 40 cards (nx2sl_mfg_unlock, runtime/dlssg/mfg_unlock.cpp); the camera's
-// depth direction (Nx2SlCamera.depth_inverted); generation held off while DLSS-G reports a failed status.
+// 7: DLSS Multi Frame Generation: the generated frames per real frame (nx2sl_set_frames, nx2sl_frames_max) and its
+// unlock on RTX 40 cards (nx2sl_mfg_unlock, runtime/dlssg/mfg_unlock.cpp); the camera's depth direction
+// (Nx2SlCamera.depth_inverted); generation held off while DLSS-G reports a failed status.
 #define NX2SL_VERSION 7
 #define NX2SL_VERSION_OLDEST 3
 
@@ -104,9 +104,6 @@ typedef int (*PFN_nx2sl_mfg_unlock)(Nx2SlLog log);
 typedef int (*PFN_nx2sl_frames_max)(void);
 // The generated frames per real frame wanted (1 to 5, clamped to nx2sl_frames_max), applied at the next nx2sl_frame.
 typedef void (*PFN_nx2sl_set_frames)(int generated);
-// The generated frames per real frame in effect since the last nx2sl_frame: 0 while generation is off (the game's
-// pause screens, the menu, a held failure), else 1 to 5. Any thread.
-typedef int (*PFN_nx2sl_frames_now)(void);
 #ifdef __cplusplus
 }
 #endif
