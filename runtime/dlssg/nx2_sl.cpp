@@ -362,8 +362,9 @@ extern "C" NX2SL_API int nx2sl_frame_with_interface(VkCommandBuffer cb, const Nx
     // a camera, which the pause screens are, and on again when the camera is back. Freeing them at each switch cost
     // 400-750 ms a frame for four or five frames when they were made again; kept on instead, generation blended whole
     // pause screens, their tabs and our overlay with the frames before them.
-    if ((enable != 0) != g_mode || recompose != g_recomposition || (recompose && metadata_changed) ||
-        (enable && frames != g_frames)) {
+    // Another multiplier while generating: the options go out again as at the first frame (g_mode -1, not set yet).
+    if (enable && g_mode == 1 && frames != g_frames) g_mode = -1;
+    if ((enable != 0) != g_mode || recompose != g_recomposition || (recompose && metadata_changed)) {
         sl::DLSSGOptions o{};
         o.mode = enable ? sl::DLSSGMode::eOn : sl::DLSSGMode::eOff;
         o.numFramesToGenerate = (uint32_t)frames;
