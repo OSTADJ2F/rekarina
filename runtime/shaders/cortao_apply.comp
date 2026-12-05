@@ -1,0 +1,57 @@
+#version 450
+// CORTAO ambient occlusion for OoT (runtime/vk_cortao.c), pass 4 of 4: the filtered occlusion is averaged over time and
+// put into the sun-shadow mask's red channel, the game's own screen-space occlusion term (docs/oot-notes.md, "CORTAO
+// ambient occlusion"). Each pixel's surface is taken to last frame's picture by the camera's motion, as the mask's own
+// filter does (vk_maskfilter.c): last frame's value there, held within the range of this frame's 3x3 neighbourhood (so a
+// moving object or ground that comes into view takes this frame's value: no trail), is mixed in by the weight. The
+// result is kept as next frame's history; the mask's red takes the smaller of the game's term and ours.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D ao_tex;      // this frame's filtered occlusion (nearest)
+layout(binding = 1) uniform sampler2D hist_tex;    // last frame's averaged occlusion (linear, clamped)
+layout(binding = 2) uniform sampler2D depth_tex;   // the scene's depth (nearest)
+layout(binding = 3) uniform writeonly image2D hist_out;   // this frame's averaged occlusion: the next frame's history
+layout(binding = 4, rgba8) uniform image2D mask;           // the sun-shadow mask, red lowered in place
+
+layout(push_constant) uniform Push {
+    vec4 m0, m1, m2, m3;   // rows of the reprojection: this frame's clip space to last frame's
+    vec4 p;                // size xy, the history's weight z, w 1 when the history holds last frame's occlusion
+    vec4 opt;              // x: strength (0..1), y: debug (1: red is our term alone), z: the sky's depth, w: 1 when clip
+                           // depth runs -w..w (depth = ndc * 0.5 + 0.5)
+} pc;
+
+bool sky(ivec2 c) { return texelFetch(depth_tex, c, 0).r == pc.opt.z; }
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = ivec2(pc.p.xy);
+    if (c.x >= size.x || c.y >= size.y) return;
+    float z = texelFetch(depth_tex, c, 0).r;
+    if (z == pc.opt.z) {   // the sky: no occlusion, and the game's term stays
+        imageStore(hist_out, c, vec4(1.0));
+        return;
+    }
+    float now = texelFetch(ao_tex, c, 0).r, lo = now, hi = now;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            ivec2 q = clamp(c + ivec2(dx, dy), ivec2(0), size - 1);
+            if (sky(q)) continue;   // the main pass leaves the sky unwritten
+            float v = texelFetch(ao_tex, q, 0).r;
+            lo = min(lo, v), hi = max(hi, v);
+        }
+    vec2 win = vec2(c) + 0.5;
+    float zn = pc.opt.w > 0.5 ? z * 2.0 - 1.0 : z;
+    vec4 ndc = vec4(win.x / pc.p.x * 2.0 - 1.0, 1.0 - win.y / pc.p.y * 2.0, zn, 1.0);
+    vec4 q = vec4(dot(pc.m0, ndc), dot(pc.m1, ndc), dot(pc.m2, ndc), dot(pc.m3, ndc));
+    vec2 uv = vec2(q.x / q.w * 0.5 + 0.5, 0.5 - q.y / q.w * 0.5);
+    bool ok = pc.p.w > 0.5 && q.w > 1e-6 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+    float h = clamp(textureLod(hist_tex, uv, 0.0).r, lo, hi);
+    float ao = mix(now, h, ok ? pc.p.z : 0.0);
+    imageStore(hist_out, c, vec4(ao));
+    vec4 m = imageLoad(mask, c);
+    float k = mix(1.0, ao, pc.opt.x);
+    if (pc.opt.y > 0.5) m.r = ao;
+    else if (k < m.r) m.r = k;
+    else return;
+    imageStore(mask, c, m);
+}

@@ -1,0 +1,52 @@
+#version 450
+// CORTAO ambient occlusion for OoT (runtime/vk_cortao.c), the normals, step 2 of 2, run twice (across, then down): the
+// normals rebuilt from the depth are flat across each polygon, so a coarse curved surface (the forest's arches) came
+// out in facets of different occlusion where the game lights it with smoothed normals. Each pixel averages the normals
+// of 2R neighbours along one axis, spaced by a stride that follows the screen's size, the way a model's smoothing
+// groups do: a neighbour counts only on the same surface, its normal within the crease angle of the centre's (the
+// weight falls to 0 at that angle) and its position not far above or below the centre's tangent plane (a step to
+// another object behind or in front). Real creases and silhouettes stay sharp; a seam between two facets of a curve
+// becomes a gradient as wide as the blur.
+#extension GL_GOOGLE_include_directive : require
+#include "cortao_depth.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D normal_tex;   // xyz the normal, w the distance (0: sky); nearest, clamped
+layout(binding = 1) uniform writeonly image2D normal_out;
+
+layout(push_constant) uniform Push {
+    vec4 unproject;   // CORTAO's unprojectParams
+    vec4 size;        // xy: the screen's size, zw: the step between taps in pixels (one axis 0)
+    vec4 crease;      // x: the cosine of the crease angle, y: the sine of the largest slope of a neighbour off the
+                      // centre's tangent plane
+} pc;
+
+const int R = 6;   // taps on each side
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), size = ivec2(pc.size.xy);
+    if (p.x >= size.x || p.y >= size.y) return;
+    vec4 c = texelFetch(normal_tex, p, 0);
+    if (c.w <= 0.0) {
+        imageStore(normal_out, p, c);
+        return;
+    }
+    vec3 pc0 = rk_view_pos(pc.unproject, p, size, c.w);
+    vec3 sum = c.xyz;
+    ivec2 step = ivec2(pc.size.zw);
+    for (int k = -R; k <= R; k++) {
+        if (k == 0) continue;
+        ivec2 q = p + step * k;
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+        vec4 s = texelFetch(normal_tex, q, 0);
+        if (s.w <= 0.0) continue;
+        float a = dot(c.xyz, s.xyz);
+        if (a <= pc.crease.x) continue;
+        vec3 off = rk_view_pos(pc.unproject, q, size, s.w) - pc0;
+        float slope = abs(dot(c.xyz, off)) * inversesqrt(max(dot(off, off), 1e-20));
+        float w = (a - pc.crease.x) / (1.0 - pc.crease.x) * (1.0 - smoothstep(0.5 * pc.crease.y, pc.crease.y, slope));
+        sum += s.xyz * w;
+    }
+    imageStore(normal_out, p, vec4(normalize(sum), c.w));
+}

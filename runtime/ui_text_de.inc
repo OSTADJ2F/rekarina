@@ -110,6 +110,10 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Kleine Sonnenschatten, die den Shadow Maps entgehen: an Füßen, unter Steinen, im Gras und in Falten. Im Bildraum berechnet, nehmen sie nur das Sonnenlicht weg. Wirkt sofort.",
     [UI_MENU_CONTACT_STRENGTH] = "Stärke der Kontaktschatten",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Wie dunkel die Kontaktschatten sind, in Prozent des eigentlichen Sonnenschattens.",
+    [UI_MENU_AO] = "Umgebungsverdeckung",
+    [UI_MENU_AO_DESC] = "Dunkelt Falten, Ecken und den Boden unter Dingen ab, wo das Himmelslicht verdeckt ist (CORTAO, im Bildraum). Verstärkt die eigene Verdeckung des Spiels. Wirkt sofort.",
+    [UI_MENU_AO_STRENGTH] = "Stärke der Umgebungsverdeckung",
+    [UI_MENU_AO_STRENGTH_DESC] = "Wie dunkel die Umgebungsverdeckung ist, in Prozent.",
     [UI_MENU_SHADOW_RANGE] = "Reichweite der Schattenstufen",
     [UI_MENU_SHADOW_RANGE_DESC] = "Schiebt die Stufen, an denen Schatten weicher werden (im Spiel 20, 40, 80 und 160 m), "
                                   "weiter weg. Verteilt die Shadow Map auf mehr Boden: Erhöhe dazu die Schattenauflösung. "

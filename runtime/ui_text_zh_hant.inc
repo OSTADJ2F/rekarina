@@ -99,6 +99,10 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "陰影貼圖遺漏的細小太陽陰影：腳邊、石頭下、草叢與皺褶中。在螢幕空間追蹤，只遮擋陽光。立即生效。",
     [UI_MENU_CONTACT_STRENGTH] = "接觸陰影強度",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "接觸陰影的深淺，以太陽本身陰影的百分比表示。",
+    [UI_MENU_AO] = "環境光遮蔽",
+    [UI_MENU_AO_DESC] = "使皺褶、角落和物體下方被天光遮擋處變暗（CORTAO，螢幕空間）。加深遊戲本身的遮蔽。立即生效。",
+    [UI_MENU_AO_STRENGTH] = "環境光遮蔽強度",
+    [UI_MENU_AO_STRENGTH_DESC] = "環境光遮蔽的深淺，以百分比表示。",
     [UI_MENU_SHADOW_RANGE] = "陰影級聯範圍",
     [UI_MENU_SHADOW_RANGE_DESC] = "將陰影逐級變柔和的距離（遊戲原本為 20、40、80 與 160 公尺）往遠處推。"
                                   "陰影貼圖會涵蓋更大的地面：請一併調高「陰影解析度」。"

@@ -4839,3 +4839,56 @@ STORAGE usage.
 - Not yet measured: the pass's GPU time (one 8x8 dispatch over the mask, 16 depth reads a pixel) and a daytime scene
   side by side; two runs into the same place differ in the camera, so the picture with and without it is compared live,
   with the toggle.
+
+## 2026-12-04: CORTAO ambient occlusion in the sun-shadow mask (`REKARINA_AO`, `REKARINA_AO_STRENGTH`, `REKARINA_AO_RADIUS`)
+
+CORTAO (https://github.com/theagentd/CORTAO, MIT, v1.0.3) is a screen-space ambient occlusion that gathers a few
+circular occluders per pixel from a mip chain of packed depth and normals and traces 16 rays over the hemisphere against
+them; it reaches GTAO's quality with far fewer samples and its error swings both ways, so a temporal filter averages it
+out. Its four shader headers are in `runtime/shaders/cortao/` unchanged; the glue, the passes' order and the use of the
+result are ours (`runtime/vk_cortao.c`).
+
+Where it goes. OoT draws forward: there is no ambient term to darken after the lighting. The sun-shadow mask's red is
+the game's own screen-space term (see "The dark frames after a layout change": `texture(slot 5).x` of the mask shader,
+the last of a chain of R8 1280x720 targets that two compute passes write and read), and when it read zero the scene's
+opaque things lost their light, so the lighting multiplies by it. Read back (`REKARINA_AO_DUMP`, below) it is the
+game's ambient occlusion: soft, blurred, dark in the creases and under the foliage. Ours goes there: after the
+sun's pass into the mask and the contact shadows (`vk_maskfilter_pass_end`), these compute passes at the mask's size:
+
+0. `cortao_normal.comp`: the D32F depth to the linear distance (1 / (d * scale + offset), solved from rows 10, 11 and
+   14 of the projection and `nvn_depth_minus_w`) and a normal rebuilt from it (on each axis the neighbour nearer in
+   depth, `cortao_depth.glsl`), into RGBA16F; then `cortao_normal_blur.comp` across and down, 6 taps a side spaced
+   one pixel per 280 of the height (3 px at 840): a neighbour counts within a 40-degree crease angle of the centre's
+   normal and below a 35-degree slope off its tangent plane. The rebuilt normals are the triangles' own, and the first
+   test showed the arches' large polygons as facets of different shade where the game lights them with smoothed
+   normals; smoothed so, at the same spot, the arches' insides became gradients while the rocks' sharper edges, the
+   silhouettes and the foliage stayed as they were.
+1. `cortao_prepass.comp`: the distance and that normal, packed with CORTAO's 10-bit spheremap code into R32_UINT,
+   eight mips. The buffer is
+   the screen padded to a multiple of 128 and the samples scaled into it: at DLSS Balanced's 1494x840 the unpadded
+   mips (1494 >> 7 = 11 texels) no longer lined up with normalised coordinates and the right-hand 90 pixels took their
+   occluders from the wrong place, a bright strip along the right edge in the first test.
+2. `cortao_main.comp`: 12 samples, 16 rays, the per-ray test (no lookup table), into R8 (R32F where the device cannot
+   store R8). CORTAO's defaults: 20 % of the screen's height as the largest circle, mip bias -4, slope compensation 4.
+3. `cortao_filter.comp`: CORTAO's 13-tap depth- and normal-aware prefilter, its gathers offset in the coordinates (no
+   shaderImageGatherExtended).
+4. `cortao_apply.comp`: the history reprojected by the camera (as the mask's own filter does), held within this
+   frame's 3x3 range, weight 0.9; then red = min(red, mix(1, ours, strength)). `REKARINA_AO_DEBUG=1` writes ours alone.
+
+The mask's own temporal filter then runs as before and passes red through. CORTAO's random seed moves every frame; the
+temporal average and the game's DLSS / DLAA take the rest of the noise. CORTAO's projection model is a scale and an
+off-centre term per axis, so the pass checks that the projection has no other terms (a frame that does is logged once
+and left to the game's term).
+
+- Settings: the Screen tab's 3D rendering group shows a toggle under the contact shadows and, when on, the strength
+  (10-100 %, default 100). `ao_radius` (25-400 cm, default 100) is in the ini only. All apply at once. Off by default.
+- `REKARINA_AO_DUMP=<n>` (a test tool): at the n-th frame the passes run, the mask's red before and after the apply
+  pass and our averaged term are read back and written 30 frames later as grey PNGs (`ao_red_before.png`,
+  `ao_red_after.png`, `ao_term.png`) into `REKARINA_SHOTS_DIR`.
+- Checked in the game (2026-12-04, RTX 5070, 2560x1440 with DLSS Balanced, so the mask at 1494x840; the forest, the
+  hero standing, `REKARINA_HDR=0` so `REKARINA_SHOTS` writes the frames): no fault, no lost device, the log's
+  projection 1.2063 / 2.1445 with the jitter's off-centre terms, depth 1 / distance = 10 - 10 d (near plane 0.1,
+  infinite far). Our term at frame 1500: dark in the grass, under the leaves, along the tunnel's walls and in the
+  folds of the moss, white on open ground, little noise left after the temporal average; the game's term is the same
+  in kind at half the size and blurred. In the picture the change is a deeper, sharper shade in those places.
+- Still open: the GPU time of the passes; the occluder lookup table (CORTAO's faster main pass), not used yet.

@@ -1,0 +1,42 @@
+#version 450
+// CORTAO ambient occlusion for OoT (runtime/vk_cortao.c), pass 1 of 4: CORTAO's prepass (cortao/CORTAOPrepass.h, MIT,
+// Daniel Isheden) packs each pixel's linear view distance and its normal into one R32_UINT word and writes it into the
+// eight mips of the packed buffer, which the main pass samples its occluders from. The depth is the scene's D32F depth,
+// the normal the one rebuilt from it and smoothed (cortao_normal.comp, cortao_normal_blur.comp). The buffer is the screen padded to a multiple of 128 (vk_cortao.c
+// images): each mip's texel then covers whole pixels of the screen, so normalised coordinates meet the same place in
+// every mip; the padding reads as sky.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : enable
+
+#define CORTAO_GLSL 1
+#define CORTAO_PERSPECTIVE_PROJECTION 1
+#include "cortao/CORTAOPrepass.h"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D depth_tex;                         // the scene's depth (nearest)
+layout(binding = 1, r32ui) uniform restrict writeonly uimage2D packed_mips[8];   // the packed buffer, one view per mip
+layout(binding = 2) uniform sampler2D normal_tex;   // the smoothed normals (xyz), nearest
+
+layout(push_constant) uniform Push {
+    CORTAOPrepassParameters params;
+    vec4 screen;      // xy: the screen's size (the depth's); packedResolution is the padded buffer's
+} pc;
+
+ivec2 size() { return ivec2(pc.screen.xy); }
+
+// The depth the sky keeps: CORTAO's own rule (1.0 with standard depth, 0.0 with reversed depth).
+vec3 lin_params() { return vec3(pc.params.depthScale, pc.params.depthOffset, pc.params.depthScale < 0.0 ? 1.0 : 0.0); }
+
+cortao_float cortao_loadDepth(cortao_int2 pixelCoords) {
+    if (any(greaterThanEqual(pixelCoords, size()))) return lin_params().z;   // the padding: sky
+    return texelFetch(depth_tex, pixelCoords, 0).r;
+}
+
+cortao_float3 cortao_loadNormal(cortao_int2 pixelCoords) { return texelFetch(normal_tex, pixelCoords, 0).xyz; }
+
+void cortao_writePackedData(cortao_int2 pixelCoords, cortao_int mipLevel, cortao_uint data) {
+    imageStore(packed_mips[mipLevel], pixelCoords, uvec4(data, 0u, 0u, 0u));
+}
+
+void main() { cortao_prepass(gl_GlobalInvocationID.xy, pc.params); }

@@ -177,7 +177,7 @@ const CfgRenderState *cfg_render_use(const CfgRenderState *state) {
 // Every name the runtime reads (and the patch sets in generated/), without the prefix. A file key outside this list is
 // logged as unknown. A new variable goes here too, or its ini key logs a harmless "unknown key" line.
 static const char *const known[] = {
-    "AB", "AMIIBO_DIR", "ANISO", "ARRIVE_HOLD", "ARRIVE_HOLD_MS", "ARRIVE_POOL_MS", "TPOOL_CHECK_EVERY", "APP_POOL", "ASPECT", "ASPECT_PATCH", "ASSUME_FOCUS", "ASTC", "ASTC_BC", "ASTC_TIME", "TEX_CACHE", "TEX_CACHE_MB", "ASYNC_PREEMPT", "AUDIO", "AUDIO_CHANNELS", "AUDIO_OFF", "AUDIO_PREFILL_MS", "AUDIO_RAMP",
+    "AB", "AMIIBO_DIR", "ANISO", "AO", "AO_DEBUG", "AO_DUMP", "AO_RADIUS", "AO_STRENGTH", "ARRIVE_HOLD", "ARRIVE_HOLD_MS", "ARRIVE_POOL_MS", "TPOOL_CHECK_EVERY", "APP_POOL", "ASPECT", "ASPECT_PATCH", "ASSUME_FOCUS", "ASTC", "ASTC_BC", "ASTC_TIME", "TEX_CACHE", "TEX_CACHE_MB", "ASYNC_PREEMPT", "AUDIO", "AUDIO_CHANNELS", "AUDIO_OFF", "AUDIO_PREFILL_MS", "AUDIO_RAMP",
     "BACKGROUND_WINDOW", "BIND_A", "BIND_B", "BIND_DOWN", "BIND_L", "BIND_LCLICK", "BIND_LEFT", "BIND_LSTICK_DOWN", "BIND_LSTICK_LEFT",
     "BIND_LSTICK_RIGHT", "BIND_LSTICK_UP", "BIND_MINUS",
     "BIND_PLUS", "BIND_R", "BIND_RCLICK", "BIND_RIGHT", "BIND_RSTICK_DOWN", "BIND_RSTICK_LEFT", "BIND_RSTICK_RIGHT", "BIND_RSTICK_UP",
@@ -246,7 +246,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"HUD_MINIMAP_X", "display"}, {"HUD_MINIMAP_Y", "display"}, {"HUD_MINIMAP_SCALE", "display"},
     {"DEVICE_PROFILE", "display"}, {"ASSUME_FOCUS", "display"},
     {"UPDATE_CHECK", "updates"}, {"DISCORD_RPC", "discord"}, {"DISCORD_APP_ID", "discord"}, {"DISCORD_IMAGE", "discord"},
-    {"SHADOW_SCALE", "display"}, {"SHADOW_RANGE", "display"}, {"CONTACT_SHADOWS", "display"}, {"CONTACT_STRENGTH", "display"}, {"SUN_SHADOW", "display"},
+    {"SHADOW_SCALE", "display"}, {"SHADOW_RANGE", "display"}, {"CONTACT_SHADOWS", "display"}, {"CONTACT_STRENGTH", "display"}, {"AO", "display"}, {"AO_STRENGTH", "display"}, {"AO_RADIUS", "display"}, {"SUN_SHADOW", "display"},
     {"PCSS", "display"},
     {"MODS_DIR", "mods"}, {"MODS_ORDER", "mods"}, {"MODS_DISABLED", "mods"}, {"MODS_REBUILD", "mods"},
     {"MENU_LANG", "language"}, {"LANG", "language"}, {"VOICE_LANG", "language"}, {"FAST_TEXT", "language"}, {"OPERATION_MODE", "language"},
@@ -348,6 +348,8 @@ static const CfgMeta metas[] = {
 #ifdef GAME_OOT   // vk_contact.c vk_contact_mask: on or off and the strength, both applied at once
     {"SHADOW_RANGE", "100", "50..400", RESTART}, {"CONTACT_SHADOWS", "0", "0|1", LIVE},
     {"CONTACT_STRENGTH", "70", "0..100", LIVE},
+    // vk_cortao.c vk_cortao_mask: CORTAO ambient occlusion on or off, its strength and radius, all applied at once
+    {"AO", "0", "0|1", LIVE}, {"AO_STRENGTH", "100", "0..100", LIVE}, {"AO_RADIUS", "100", "25..400", LIVE},
 #else
     {"SHADOW_RANGE", "100", "50..400", RESTART}, {"CONTACT_SHADOWS", "0", "0..100", RESTART},
 #endif

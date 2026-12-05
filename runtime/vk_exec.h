@@ -328,6 +328,12 @@ void vk_contact_flush(VkExec *ex);
 int vk_contact_mask_on(void);
 void vk_contact_mask_settings(void);
 void vk_contact_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *depth, const float *rows);
+// vk_cortao.c, OoT: CORTAO ambient occlusion into the sun-shadow mask's red (REKARINA_AO, REKARINA_AO_STRENGTH,
+// REKARINA_AO_RADIUS). _settings reads them again when they changed (the replay thread); _on says whether it is on (any
+// thread); the passes run after the contact shadows (vk_maskfilter.c), mask lowered in place, rows the camera's block.
+int vk_cortao_on(void);
+void vk_cortao_settings(void);
+void vk_cortao_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *depth, const float *rows);
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);

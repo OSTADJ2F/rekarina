@@ -1,0 +1,41 @@
+#version 450
+// CORTAO ambient occlusion for OoT (runtime/vk_cortao.c), pass 3 of 4: CORTAO's filter pass (cortao/CORTAOFilterPass.h,
+// MIT, Daniel Isheden), a sparse 13-tap blur weighted by depth and normal that readies the main pass's noise for the
+// temporal filter after it. Each thread filters a 2x2 block. The gathers take their offsets in the coordinates rather
+// than as gather offsets, so the pass needs no shaderImageGatherExtended.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : enable
+
+#define CORTAO_GLSL 1
+#define CORTAO_PERSPECTIVE_PROJECTION 1
+#define CORTAO_LARGE_FILTER 1
+#define CORTAO_FILTER_SYMMETRY 1
+#include "cortao/CORTAOFilterPass.h"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform usampler2D packed_tex;   // the packed buffer (nearest, border 0), mip 0 read
+layout(binding = 1) uniform sampler2D ao_tex;        // the main pass's occlusion (nearest, border 0)
+layout(binding = 2) uniform writeonly image2D ao_out;   // the filtered occlusion (R8)
+
+layout(push_constant) uniform Push {
+    CORTAOFilterPassParameters params;
+    vec2 packed_size;   // the packed buffer's size (the screen padded to a multiple of 128, vk_cortao.c images)
+} pc;
+
+vec2 screen() { return vec2(float(pc.params.packedResolution & 0xFFFFu), float(pc.params.packedResolution >> 16u)); }
+vec2 texel() { return 1.0 / screen(); }
+
+cortao_uint4 cortao_gatherPackedData(cortao_float2 texCoords, cortao_int2 offset) {
+    return textureGather(packed_tex, (texCoords * screen() + vec2(offset)) / pc.packed_size, 0);
+}
+
+cortao_half4 cortao_gatherSSAO(cortao_float2 texCoords, cortao_int2 offset) {
+    return textureGather(ao_tex, fma(vec2(offset), texel(), texCoords), 0);
+}
+
+void cortao_writeFilterOutput(cortao_int2 pixelCoords, cortao_half ssao) {
+    imageStore(ao_out, pixelCoords, vec4(ssao, 0.0, 0.0, 0.0));
+}
+
+void main() { cortao_filterPass(gl_GlobalInvocationID.xy, pc.params); }

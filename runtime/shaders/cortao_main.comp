@@ -1,0 +1,54 @@
+#version 450
+// CORTAO ambient occlusion for OoT (runtime/vk_cortao.c), pass 2 of 4: CORTAO's main pass (cortao/CORTAOMainPass.h,
+// MIT, Daniel Isheden). Each pixel gathers circular occluders from the packed buffer's mips around it and traces 16 rays
+// over its hemisphere against them; the share of rays left open is its occlusion (1 open, 0 closed), written to an R8
+// image. The occluder test runs per ray here (no lookup table); the pixel's own normal is the one rebuilt from the depth
+// and smoothed (cortao_normal.comp, cortao_normal_blur.comp).
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : enable
+
+#define CORTAO_GLSL 1
+#define CORTAO_PERSPECTIVE_PROJECTION 1
+#define CORTAO_SAMPLE_COUNT 12
+#define CORTAO_RAY_COUNT 16
+#include "cortao/CORTAOMainPass.h"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(binding = 0) uniform usampler2D packed_tex;   // the packed buffer, all mips (nearest, border 0: off-screen is sky)
+layout(binding = 1) uniform sampler2D normal_tex;    // the smoothed normals (xyz), nearest
+layout(binding = 2) uniform writeonly image2D ao_out;   // the occlusion (R8)
+
+layout(push_constant) uniform Push {
+    CORTAOMainPassParameters params;
+    vec4 lin;   // xy: CORTAO's depthScale and depthOffset (the stored depth to the inverse of the distance), z: the sky's
+                // depth, w: the screen's share of the packed buffer's width
+    float pad_y;   // and of its height (the buffer is padded to a multiple of 128, vk_cortao.c images)
+} pc;
+
+cortao_uint cortao_samplePackedData(cortao_float2 texCoords, cortao_float mipmap) {
+    return textureLod(packed_tex, texCoords * vec2(pc.lin.w, pc.pad_y), mipmap).r;
+}
+
+cortao_half3 cortao_loadNormal(cortao_int2 pixelCoords) { return texelFetch(normal_tex, pixelCoords, 0).xyz; }
+
+void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_half3 bentNormal,
+                        cortao_half3x3 tangentSpaceTransform, cortao_uint rayBits) {
+    imageStore(ao_out, pixelCoords, vec4(occlusion, 0.0, 0.0, 0.0));
+}
+
+// The workgroup's 256 threads walk their 16x16 tile in Morton order, as CORTAO's reference does: neighbouring threads
+// read neighbouring texels of the coarse mips.
+uvec2 deinterleave(uint index) {
+    uvec2 p = uvec2(index, index) >> uvec2(0, 1);
+    p &= 0x5555u;
+    p = (p ^ (p >> 1u)) & 0x3333u;
+    p = (p ^ (p >> 2u)) & 0x0f0fu;
+    p = (p ^ (p >> 4u)) & 0x00ffu;
+    return p;
+}
+
+void main() {
+    uvec2 px = gl_WorkGroupID.xy * gl_WorkGroupSize.xy + deinterleave(gl_LocalInvocationIndex);
+    cortao_mainPass(px, pc.params);
+}

@@ -109,6 +109,10 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Pequenas sombras do sol que escapam aos mapas de sombras: junto aos pés, debaixo de pedras, na relva e em pregas. Calculadas no ecrã, retiram apenas a luz do sol. Aplica-se de imediato.",
     [UI_MENU_CONTACT_STRENGTH] = "Intensidade das sombras de contacto",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Quão escuras são as sombras de contacto, em percentagem da própria sombra do sol.",
+    [UI_MENU_AO] = "Oclusão ambiente",
+    [UI_MENU_AO_DESC] = "Escurece dobras, cantos e o chão sob objetos onde a luz do céu é bloqueada (CORTAO, no ecrã). Reforça o termo do próprio jogo. Aplica-se de imediato.",
+    [UI_MENU_AO_STRENGTH] = "Intensidade da oclusão ambiente",
+    [UI_MENU_AO_STRENGTH_DESC] = "Quão escura é a oclusão ambiente, em percentagem.",
     [UI_MENU_SHADOW_RANGE] = "Alcance das cascatas de sombras",
     [UI_MENU_SHADOW_RANGE_DESC] = "Afasta os patamares em que as sombras ficam mais suaves (os 20, 40, 80 e 160 m do "
                                   "jogo). Espalha o mapa de sombras por mais terreno: aumenta também a Resolução das "

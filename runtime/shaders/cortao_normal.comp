@@ -1,0 +1,26 @@
+#version 450
+// CORTAO ambient occlusion for OoT (runtime/vk_cortao.c), the normals, step 1 of 2: each pixel's normal rebuilt from the
+// scene depth (cortao_depth.glsl rk_normal) with its linear view distance beside it, into an RGBA16F image (xyz the
+// view-space normal, w the distance, 0 for the sky). These are the triangles' own normals, flat across each polygon;
+// cortao_normal_blur.comp then smooths them.
+#extension GL_GOOGLE_include_directive : require
+#include "cortao_depth.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D depth_tex;        // the scene's depth (nearest)
+layout(binding = 1) uniform writeonly image2D normal_out;
+
+layout(push_constant) uniform Push {
+    vec4 unproject;   // CORTAO's unprojectParams
+    vec4 lin;         // xy: the stored depth to the inverse of the distance (1 / (d * x + y)), z: the sky's depth
+    vec4 size;        // xy: the screen's size
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), size = ivec2(pc.size.xy);
+    if (p.x >= size.x || p.y >= size.y) return;
+    float d = rk_linear_depth(depth_tex, p, size, pc.lin.xyz);
+    vec3 n = d > 0.0 ? rk_normal(depth_tex, p, size, pc.unproject, pc.lin.xyz) : vec3(0.0, 0.0, 1.0);
+    imageStore(normal_out, p, vec4(n, d));
+}

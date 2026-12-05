@@ -109,6 +109,10 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Piccole ombre del sole che sfuggono alle mappe delle ombre: ai piedi, sotto le pietre, nell'erba e nelle pieghe. Tracciate sullo schermo, tolgono solo la luce del sole. Ha effetto subito.",
     [UI_MENU_CONTACT_STRENGTH] = "Intensità delle ombre di contatto",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Quanto sono scure le ombre di contatto, in percentuale dell'ombra del sole stessa.",
+    [UI_MENU_AO] = "Occlusione ambientale",
+    [UI_MENU_AO_DESC] = "Scurisce pieghe, angoli e il terreno sotto gli oggetti dove la luce del cielo è bloccata (CORTAO, nello spazio schermo). Rafforza il termine del gioco. Si applica subito.",
+    [UI_MENU_AO_STRENGTH] = "Intensità dell'occlusione ambientale",
+    [UI_MENU_AO_STRENGTH_DESC] = "Quanto è scura l'occlusione ambientale, in percentuale.",
     [UI_MENU_SHADOW_RANGE] = "Portata cascate ombre",
     [UI_MENU_SHADOW_RANGE_DESC] = "Sposta più lontano le soglie a cui le ombre diventano più morbide (i 20, 40, 80 e 160 m "
                                   "del gioco). Distribuisce la mappa delle ombre su più terreno: aumenta insieme anche "

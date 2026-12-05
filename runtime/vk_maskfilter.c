@@ -91,7 +91,8 @@ static int filter_on(void) {
 // vk_exec_draw.c, each draw (any thread): the scene context block the scene's draws into its depth use, counted for the
 // frame (the one most of them use is the camera, as vk_dlaa.c vk_dlaa_draw picks it).
 void vk_maskfilter_draw(VkExec *ex) {
-    if (!filter_on() && !vk_contact_mask_on()) return;   // the contact shadows (vk_contact.c) take the camera too
+    // the contact shadows (vk_contact.c) and the ambient occlusion (vk_cortao.c) take the camera too
+    if (!filter_on() && !vk_contact_mask_on() && !vk_cortao_on()) return;
     const VkExecTarget *z = &ex->depth;
     const p_bind_buf *b = &ex->ubo[0][0];   // c3
     if (!z->image || z->format != VK_FORMAT_D32_SFLOAT || z->width < 640 || b->size != OCAM_BLOCK || !b->addr ||
@@ -291,12 +292,13 @@ static void run(VkExec *ex, const VkExecTarget *t, const float *rows) {
 
 // vk_exec.c vk_exec_pass_end, the replay thread, after the pass ended: a pass into one RGBA8 target of the scene depth's
 // size with that depth attached is the mask's (the first of the frame names the mask and the depth); a later pass into
-// the same image without a depth is the sun's, the mask's last: the contact shadows (vk_contact.c vk_contact_mask) and
-// then the filter run after it.
+// the same image without a depth is the sun's, the mask's last: the contact shadows (vk_contact.c vk_contact_mask), the
+// ambient occlusion (vk_cortao.c vk_cortao_mask) and then the filter run after it.
 void vk_maskfilter_pass_end(VkExec *ex) {
     vk_contact_mask_settings();
-    int contact = vk_contact_mask_on();
-    if (!filter_on() && !contact) return;
+    vk_cortao_settings();
+    int contact = vk_contact_mask_on(), ao = vk_cortao_on();
+    if (!filter_on() && !contact && !ao) return;
     const VkExecTarget *c = &ex->color[0], *z = &ex->depth;
     if (ex->pass_ncolor != 1 || !c->image || c->format != VK_FORMAT_R8G8B8A8_UNORM || c->width < 640 || c->samples > 1)
         return;
@@ -309,6 +311,7 @@ void vk_maskfilter_pass_end(VkExec *ex) {
     M.done = 1;
     const float *rows = camera_rows();
     if (contact && M.depth.width == c->width && M.depth.height == c->height) vk_contact_mask(ex, c, &M.depth, rows);
+    if (ao) vk_cortao_mask(ex, c, &M.depth, rows);
     if (filter_on()) run(ex, c, rows);
     else M.prev_ok = 0;
 }

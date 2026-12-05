@@ -110,6 +110,10 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Kleine zonneschaduwen die de shadow maps missen: bij voeten, onder stenen, in gras en plooien. Op het scherm berekend; ze nemen alleen het zonlicht weg. Werkt meteen.",
     [UI_MENU_CONTACT_STRENGTH] = "Sterkte van contactschaduwen",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Hoe donker de contactschaduwen zijn, in procent van de zonneschaduw zelf.",
+    [UI_MENU_AO] = "Omgevingsocclusie",
+    [UI_MENU_AO_DESC] = "Maakt plooien, hoeken en de grond onder dingen donkerder waar het licht van de hemel wordt geblokkeerd (CORTAO, in beeldruimte). Versterkt de eigen term van het spel. Werkt meteen.",
+    [UI_MENU_AO_STRENGTH] = "Sterkte van de omgevingsocclusie",
+    [UI_MENU_AO_STRENGTH_DESC] = "Hoe donker de omgevingsocclusie is, in procent.",
     [UI_MENU_SHADOW_RANGE] = "Bereik schaduwcascades",
     [UI_MENU_SHADOW_RANGE_DESC] = "Schuift de afstanden waarop schaduwen zachter worden (20, 40, 80 en 160 m in het spel) "
                                   "verder weg. Verdeelt de shadow map over meer grond: verhoog daarbij de "
