@@ -4965,3 +4965,20 @@ The passes (`runtime/vk_vbgi.c`), at half the scene's size (rounded up):
   picture whole; the debug view of the bounce green and brown on the lit ground and black on the unlit cave walls.
 - Still open: its GPU time against CORTAO's; tuning the thickness, the albedo guess and the temporal weight; a second
   bounce from last frame's picture.
+
+## 2026-12-05: the contact shadows' length (`REKARINA_CONTACT_LENGTH`)
+
+The contact shadows showed on foliage and hardly anywhere else. Nothing singles out foliage (the march reads the scene
+depth, which holds every opaque thing); it was the length. 0.6 m at 10 m from the camera, scaled with distance down to
+0.4 of it close up, so 0.24 m around the hero: with the sun high, the march left a thing's foot after 10 to 20 cm. Foliage
+is full of gaps that small; under and beside a rock, a post or a character the shadow maps had usually shaded those
+pixels already, and the pass only ever lowers the mask (`contact_mask.comp`: nothing where its term is lighter than
+the game's). It also changes the sun's light alone, so shade, torch-lit and indoor places never show it.
+
+- The march is now 1.5 m at 10 m, at least 0.6 of that close up (0.9 m), in 24 steps instead of 16; the thickness test
+  (0.2 m plus 1.2 cm a metre) is unchanged, so thin cards and blades still cast no streaks.
+- `contact_length` (25-300 %, default 100, live, a slider under the strength in the Screen tab) scales it; 40 % is the
+  old length.
+- Checked in the game (the forest's tunnel, the debug view `REKARINA_CONTACT_DEBUG=1`, 100 % against 40 %): more shade
+  in the grass and under the bushes at 100 %, no streaks or speckle added. That spot had no rock in the sun to show the
+  larger case; the camera and the fog also differ between the two runs, so the comparison is by eye.

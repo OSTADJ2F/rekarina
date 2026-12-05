@@ -99,6 +99,8 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "陰影貼圖遺漏的細小太陽陰影：腳邊、石頭下、草叢與皺褶中。在螢幕空間追蹤，只遮擋陽光。立即生效。",
     [UI_MENU_CONTACT_STRENGTH] = "接觸陰影強度",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "接觸陰影的深淺，以太陽本身陰影的百分比表示。",
+    [UI_MENU_CONTACT_LENGTH] = "接觸陰影長度",
+    [UI_MENU_CONTACT_LENGTH_DESC] = "接觸陰影從投射物體延伸多遠，以百分比表示。越長越能延伸到岩石、柱子和角色之外；越短則只在植被和皺褶處。立即生效。",
     [UI_MENU_AO] = "環境光遮蔽",
     [UI_MENU_AO_DESC] = "使皺褶、角落和物體下方光線被遮擋處變暗（螢幕空間）。作用於場景中的所有光源。立即生效。",
     [UI_MENU_AO_STRENGTH] = "環境光遮蔽強度",

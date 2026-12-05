@@ -109,6 +109,8 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Pequenas sombras do sol que escapam aos mapas de sombras: junto aos pés, debaixo de pedras, na relva e em pregas. Calculadas no ecrã, retiram apenas a luz do sol. Aplica-se de imediato.",
     [UI_MENU_CONTACT_STRENGTH] = "Intensidade das sombras de contacto",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Quão escuras são as sombras de contacto, em percentagem da própria sombra do sol.",
+    [UI_MENU_CONTACT_LENGTH] = "Comprimento das sombras de contacto",
+    [UI_MENU_CONTACT_LENGTH_DESC] = "Até onde as sombras de contacto chegam a partir do que as projeta, em percentagem. Mais longas passam além de rochas, postes e personagens; mais curtas ficam na folhagem e nas dobras. Aplica-se de imediato.",
     [UI_MENU_AO] = "Oclusão ambiente",
     [UI_MENU_AO_DESC] = "Escurece dobras, cantos e o chão sob objetos onde a luz é bloqueada (no ecrã), para todas as luzes da cena. Aplica-se de imediato.",
     [UI_MENU_AO_STRENGTH] = "Intensidade da oclusão ambiente",

@@ -110,6 +110,8 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Kleine Sonnenschatten, die den Shadow Maps entgehen: an Füßen, unter Steinen, im Gras und in Falten. Im Bildraum berechnet, nehmen sie nur das Sonnenlicht weg. Wirkt sofort.",
     [UI_MENU_CONTACT_STRENGTH] = "Stärke der Kontaktschatten",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Wie dunkel die Kontaktschatten sind, in Prozent des eigentlichen Sonnenschattens.",
+    [UI_MENU_CONTACT_LENGTH] = "Länge der Kontaktschatten",
+    [UI_MENU_CONTACT_LENGTH_DESC] = "Wie weit die Kontaktschatten von den Dingen reichen, die sie werfen, in Prozent. Länger reicht über Felsen, Pfosten und Figuren hinaus, kürzer bleibt bei Laub und Falten. Wirkt sofort.",
     [UI_MENU_AO] = "Umgebungsverdeckung",
     [UI_MENU_AO_DESC] = "Dunkelt Falten, Ecken und den Boden unter Dingen ab, wo Licht verdeckt ist (im Bildraum), für jedes Licht der Szene. Wirkt sofort.",
     [UI_MENU_AO_STRENGTH] = "Stärke der Umgebungsverdeckung",

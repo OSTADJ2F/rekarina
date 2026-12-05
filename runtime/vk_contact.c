@@ -199,8 +199,8 @@ void vk_contact_release(void) {
 }
 
 #ifdef GAME_OOT
-// ---- OoT: contact shadows in the sun-shadow mask (REKARINA_CONTACT_SHADOWS on or off, REKARINA_CONTACT_STRENGTH in
-// percent; both apply at once). OoT draws forward, so there is no G-buffer to march through and no composite to
+// ---- OoT: contact shadows in the sun-shadow mask (REKARINA_CONTACT_SHADOWS on or off, REKARINA_CONTACT_STRENGTH and
+// REKARINA_CONTACT_LENGTH in percent; all apply at once). OoT draws forward, so there is no G-buffer to march through and no composite to
 // darken: every sun shadow goes through one RGBA8 mask at the scene's size that the lighting reads, its green holding
 // the hard shadows (vk_maskfilter.c). After the sun's pass into it (vk_maskfilter_pass_end, which finds the mask, the
 // scene depth and the camera) runtime/shaders/contact_mask.comp marches each pixel toward the sun through the scene's
@@ -213,13 +213,16 @@ void vk_contact_release(void) {
 // place: every single-sample colour image of an NVN2 game gets STORAGE usage (vk_texture.c create_tex).
 int oot_sun_toward(float out[3]);   // oot_sunfit.c
 
-#define MASK_MARCH 0.6f       // the march's length at 10 m, in metres (contact_mask.comp scales it with distance)
+// The march's length at 10 m, in metres, at REKARINA_CONTACT_LENGTH 100 % (contact_mask.comp scales it with distance,
+// to 0.6 of it near the camera). 0.6 m, the first length, reached 10-20 cm past a thing's foot close up, a gap only
+// foliage is full of: rocks, posts and characters already had their shadow-map shadow there and showed nothing more.
+#define MASK_MARCH 1.5f
 #define MASK_FAR 40.0f        // the farthest pixel marched, in metres; the term fades out from 60 % of it (further on,
                               // foliage cards speckle and the shadow maps are as fine as the term)
 
 static struct {
     unsigned seen;       // cfg_version() + 1 at the last read, 0 before
-    int on, strength, debug;
+    int on, strength, length, debug;   // length: percent of MASK_MARCH
     int ready;           // the pipeline: 0 not made, 1 made, -1 failed
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
@@ -237,14 +240,17 @@ void vk_contact_mask_settings(void) {
     if (O.seen == v) return;
     O.seen = v;
     int on = cfg_bool("REKARINA_CONTACT_SHADOWS"), s = cfg_int("REKARINA_CONTACT_STRENGTH");
+    int len = cfg_int("REKARINA_CONTACT_LENGTH");
     s = s < 0 ? 0 : s > 100 ? 100 : s;
+    len = len < 25 ? 25 : len > 300 ? 300 : len;
     const char *e = cfg_get("REKARINA_CONTACT_DEBUG");   // 1: the mask's green is the contact term alone
     int debug = e && *e && strcmp(e, "0");
     on = on && (s > 0 || debug);
     if (on != O.on || debug != O.debug)
         rt_log("vk: contact shadows %s%s", on ? "on" : "off", on ? (debug ? " (debug: the term alone)" : "") : "");
-    if (on && s != O.strength) rt_log("vk: contact shadows at %d %% strength", s);
-    O.strength = s, O.debug = debug;
+    if (on && (s != O.strength || len != O.length))
+        rt_log("vk: contact shadows at %d %% strength, %d %% length (%.2f m at 10 m)", s, len, MASK_MARCH * len / 100.0f);
+    O.strength = s, O.length = len, O.debug = debug;
     __atomic_store_n(&O.on, on, __ATOMIC_RELAXED);
 }
 
@@ -320,7 +326,7 @@ void vk_contact_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *d
     if (!mv || !zv) return;
     float pc[28];
     memcpy(pc, P, 16 * sizeof(float));
-    float pc2[12] = {l[0] / ll, l[1] / ll, l[2] / ll, MASK_MARCH,
+    float pc2[12] = {l[0] / ll, l[1] / ll, l[2] / ll, MASK_MARCH * (float)O.length / 100.0f,
                      (float)mask->width, (float)mask->height, nvn_depth_minus_w() ? 1.0f : 0.0f, (float)(O.noise++ & 63),
                      (float)O.strength / 100.0f, O.debug ? 1.0f : 0.0f, MASK_FAR, 0};
     memcpy(pc + 16, pc2, sizeof pc2);

@@ -111,6 +111,8 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Petites ombres du soleil que les cartes d'ombres manquent : aux pieds, sous les pierres, dans l'herbe et les plis. Tracées à l'écran, elles ne retirent que la lumière du soleil. S'applique immédiatement.",
     [UI_MENU_CONTACT_STRENGTH] = "Intensité des ombres de contact",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "L'obscurité des ombres de contact, en pourcentage de l'ombre du soleil elle-même.",
+    [UI_MENU_CONTACT_LENGTH] = "Longueur des ombres de contact",
+    [UI_MENU_CONTACT_LENGTH_DESC] = "Jusqu'où les ombres de contact s'étendent depuis ce qui les projette, en pourcentage. Plus longues, elles dépassent les rochers, les poteaux et les personnages ; plus courtes, elles restent au feuillage et aux plis. S'applique immédiatement.",
     [UI_MENU_AO] = "Occlusion ambiante",
     [UI_MENU_AO_DESC] = "Assombrit les plis, les coins et le sol sous les objets là où la lumière est bloquée (à l'écran), pour toutes les lumières de la scène. S'applique immédiatement.",
     [UI_MENU_AO_STRENGTH] = "Intensité de l'occlusion ambiante",

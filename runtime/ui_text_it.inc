@@ -109,6 +109,8 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Piccole ombre del sole che sfuggono alle mappe delle ombre: ai piedi, sotto le pietre, nell'erba e nelle pieghe. Tracciate sullo schermo, tolgono solo la luce del sole. Ha effetto subito.",
     [UI_MENU_CONTACT_STRENGTH] = "Intensità delle ombre di contatto",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Quanto sono scure le ombre di contatto, in percentuale dell'ombra del sole stessa.",
+    [UI_MENU_CONTACT_LENGTH] = "Lunghezza delle ombre di contatto",
+    [UI_MENU_CONTACT_LENGTH_DESC] = "Quanto si estendono le ombre di contatto da ciò che le proietta, in percentuale. Più lunghe arrivano oltre rocce, pali e personaggi; più corte restano su fogliame e pieghe. Si applica subito.",
     [UI_MENU_AO] = "Occlusione ambientale",
     [UI_MENU_AO_DESC] = "Scurisce pieghe, angoli e il terreno sotto gli oggetti dove la luce è bloccata (nello spazio schermo), per ogni luce della scena. Si applica subito.",
     [UI_MENU_AO_STRENGTH] = "Intensità dell'occlusione ambientale",

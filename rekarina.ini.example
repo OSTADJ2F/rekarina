@@ -238,10 +238,13 @@
 # shadow_range = 100
 # Screen-space contact shadows: each pixel traces a short way toward the sun through the depth buffer and is shadowed
 # where something close blocks it, adding the small shadows at feet, under stones and in grass that the shadow maps
-# miss. OoT: 1 on, 0 off, with contact_strength in percent (0 to 100, default 70); both apply at once, and only the
-# sun's light is taken away. TotK: the strength in percent (0 = off), read at start.
+# miss. OoT: 1 on, 0 off, with contact_strength in percent (0 to 100, default 70) and contact_length in percent of the
+# default trace (25 to 300, default 100: 1.5 m at 10 m from the camera, 0.9 m close up; longer shadows reach further
+# from rocks, posts and characters, shorter ones keep to foliage and creases); all apply at once, and only the sun's
+# light is taken away. TotK: the strength in percent (0 = off), read at start.
 # contact_shadows = 0
 # contact_strength = 70
+# contact_length = 100
 # OoT: screen-space ambient occlusion: darkens creases, corners and the ground under things where light is blocked,
 # for every light of the scene (the sky's, the lamps', the sun's by half). 1 on, 0 off, with ao_strength in percent
 # (0 to 100, default 100) and ao_radius in centimetres (25 to 400, default 100: how far away an occluder still counts).

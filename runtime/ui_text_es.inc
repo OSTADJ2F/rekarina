@@ -112,6 +112,8 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Pequeñas sombras del sol que los mapas de sombras no captan: en los pies, bajo las piedras, en la hierba y en los pliegues. Se trazan en pantalla y solo quitan la luz del sol. Se aplica al instante.",
     [UI_MENU_CONTACT_STRENGTH] = "Intensidad de las sombras de contacto",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Lo oscuras que son las sombras de contacto, en porcentaje de la propia sombra del sol.",
+    [UI_MENU_CONTACT_LENGTH] = "Longitud de las sombras de contacto",
+    [UI_MENU_CONTACT_LENGTH_DESC] = "Hasta dónde llegan las sombras de contacto desde lo que las proyecta, en porcentaje. Más largas alcanzan más allá de rocas, postes y personajes; más cortas se quedan en el follaje y los pliegues. Se aplica al instante.",
     [UI_MENU_AO] = "Oclusión ambiental",
     [UI_MENU_AO_DESC] = "Oscurece pliegues, esquinas y el suelo bajo los objetos donde se bloquea la luz (en pantalla), para todas las luces de la escena. Se aplica al instante.",
     [UI_MENU_AO_STRENGTH] = "Intensidad de la oclusión ambiental",

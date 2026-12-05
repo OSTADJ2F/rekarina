@@ -110,6 +110,8 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Kleine zonneschaduwen die de shadow maps missen: bij voeten, onder stenen, in gras en plooien. Op het scherm berekend; ze nemen alleen het zonlicht weg. Werkt meteen.",
     [UI_MENU_CONTACT_STRENGTH] = "Sterkte van contactschaduwen",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Hoe donker de contactschaduwen zijn, in procent van de zonneschaduw zelf.",
+    [UI_MENU_CONTACT_LENGTH] = "Lengte van contactschaduwen",
+    [UI_MENU_CONTACT_LENGTH_DESC] = "Hoe ver de contactschaduwen reiken vanaf wat ze werpt, in procent. Langer reikt voorbij rotsen, palen en personages; korter blijft bij gebladerte en plooien. Werkt meteen.",
     [UI_MENU_AO] = "Omgevingsocclusie",
     [UI_MENU_AO_DESC] = "Maakt plooien, hoeken en de grond onder dingen donkerder waar licht wordt geblokkeerd (in beeldruimte), voor elk licht in de scène. Werkt meteen.",
     [UI_MENU_AO_STRENGTH] = "Sterkte van de omgevingsocclusie",

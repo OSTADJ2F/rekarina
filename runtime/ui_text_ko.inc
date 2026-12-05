@@ -104,6 +104,8 @@
     [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "그림자 맵이 놓치는 작은 태양 그림자입니다. 발밑, 돌 아래, 풀과 주름 사이 등에 생깁니다. 화면에서 계산하며 햇빛만 가립니다. 바로 적용됩니다.",
     [UI_MENU_CONTACT_STRENGTH] = "접촉 그림자 강도",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "접촉 그림자의 진하기로, 태양 그림자에 대한 비율(%)입니다.",
+    [UI_MENU_CONTACT_LENGTH] = "접촉 그림자 길이",
+    [UI_MENU_CONTACT_LENGTH_DESC] = "접촉 그림자가 그림자를 드리우는 물체에서 얼마나 멀리 뻗는지(%)입니다. 길게 하면 바위, 기둥, 캐릭터 너머까지 닿고, 짧게 하면 수풀과 틈에만 남습니다. 즉시 적용됩니다.",
     [UI_MENU_AO] = "앰비언트 오클루전",
     [UI_MENU_AO_DESC] = "빛이 가려지는 틈, 모서리, 물체 아래 바닥을 어둡게 합니다(화면 공간). 장면의 모든 빛에 적용됩니다. 즉시 적용됩니다.",
     [UI_MENU_AO_STRENGTH] = "앰비언트 오클루전 강도",

@@ -13,6 +13,7 @@ layout(binding = 1, rgba8) uniform image2D mask;              // the sun-shadow 
 layout(push_constant) uniform Params {
     vec4 p0, p1, p2, p3;   // the projection's rows (view space to clip space, column vectors, camera down -z)
     vec4 light;            // xyz: view-space direction toward the sun; w: the march's length in metres at 10 m
+                           // (REKARINA_CONTACT_LENGTH)
     vec4 size;             // width, height, z: 1 when clip depth runs -w..w (depth = ndc * 0.5 + 0.5), w: frame noise
     vec4 opt;              // x: strength (0..1), y: debug (1: green is our term alone), z: farthest distance (m)
 } pc;
@@ -54,12 +55,13 @@ void main() {
     if (!(dist > 0.05) || dist > pc.opt.z) return;
     vec2 uv = (vec2(px) + 0.5) / pc.size.xy;
     vec3 p = view_pos(uv, z);
-    // the march grows with distance, as one pixel covers more ground; the thickness keeps thin blades and posts from
-    // casting endless shadows behind them
-    float len = pc.light.w * clamp(dist / 10.0, 0.4, 3.0);
+    // the march grows with distance, as one pixel covers more ground, but keeps 0.6 of its 10 m length close up, so that
+    // a rock, a post or a character near the camera casts a shadow past its foot; the thickness keeps thin blades and
+    // posts from casting endless shadows behind them
+    float len = pc.light.w * clamp(dist / 10.0, 0.6, 3.0);
     float thick = 0.2 + dist * 0.012;
     float bias = 0.015 + dist * 0.0025;
-    const int STEPS = 16;
+    const int STEPS = 24;
     float step_len = len / float(STEPS), t = step_len * (0.25 + ign(vec2(px)));
     float occ = 0.0;
     for (int i = 0; i < STEPS; i++, t += step_len) {
