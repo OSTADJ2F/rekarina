@@ -262,7 +262,7 @@ void vk_hdr_meter_end_pass(struct VkExec *ex);
 int vk_contact_strength(void);   // percent, 0 = off (always 0 in OoT)
 void vk_contact_release(void);   // before the device goes away
 void vk_contact_mask_release(void);   // OoT's mask pass (vk_contact_mask); vk_contact_release calls it
-void vk_cortao_release(void);   // vk_cortao.c, OoT's ambient occlusion: before the device goes away
+void vk_ssfx_release(void);   // vk_ssfx.c, OoT's ambient occlusion (both methods): before the device goes away
 void vk_present_flip(void);
 // Every submission to ctx->gfx_queue (and xfer_queue when shared) takes this lock; vk_present_image and the swapchain
 // rebuild do. Recursive.

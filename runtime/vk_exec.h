@@ -328,14 +328,15 @@ void vk_contact_flush(VkExec *ex);
 int vk_contact_mask_on(void);
 void vk_contact_mask_settings(void);
 void vk_contact_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *depth, const float *rows);
-// vk_cortao.c, OoT: CORTAO ambient occlusion (REKARINA_AO, REKARINA_AO_STRENGTH, REKARINA_AO_RADIUS). _settings reads
-// them again when they changed (the replay thread); _on says whether it is on (any thread); _mask makes the frame's
-// term after the contact shadows (vk_maskfilter.c), from the mask's scene depth, rows the camera's block; _pass_begin
-// (a pass about to begin, as vk_contact_pass_begin) darkens the lit picture with it before the fog is drawn over it.
-int vk_cortao_on(void);
-void vk_cortao_settings(void);
-void vk_cortao_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *depth, const float *rows);
-void vk_cortao_pass_begin(VkExec *ex);
+// vk_ssfx.c, OoT: screen-space ambient occlusion, CORTAO (vk_cortao.c) or the visibility bitmask (vk_vbgi.c), one at a
+// time (REKARINA_AO, REKARINA_AO_METHOD, REKARINA_AO_STRENGTH, REKARINA_AO_RADIUS, REKARINA_GI_STRENGTH). _settings
+// reads them again when they changed (the replay thread); _on says whether it is on (any thread); _mask makes the
+// frame's term after the contact shadows (vk_maskfilter.c), from the mask's scene depth, rows the camera's block;
+// _pass_begin (a pass about to begin, as vk_contact_pass_begin) puts it into the lit picture before the fog is drawn.
+int vk_ssfx_on(void);
+void vk_ssfx_settings(void);
+void vk_ssfx_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *depth, const float *rows);
+void vk_ssfx_pass_begin(VkExec *ex);
 // vk_exec_xfer.c, samples-passed counting: a draw about to be recorded in the open pass (begins an occlusion query
 // when counting and none is active), and the open pass about to end (ends the active query).
 void vk_exec_oq_draw(VkExec *ex);
