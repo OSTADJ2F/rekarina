@@ -107,6 +107,9 @@
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Kleine Sonnenschatten, die den Shadow Maps entgehen: an Füßen, unter Steinen, im Gras "
                                      "und in Falten. Werden nach der Beleuchtung im Bildraum verfolgt. Gilt ab dem "
                                      "nächsten Start.",
+    [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Kleine Sonnenschatten, die den Shadow Maps entgehen: an Füßen, unter Steinen, im Gras und in Falten. Im Bildraum berechnet, nehmen sie nur das Sonnenlicht weg. Wirkt sofort.",
+    [UI_MENU_CONTACT_STRENGTH] = "Stärke der Kontaktschatten",
+    [UI_MENU_CONTACT_STRENGTH_DESC] = "Wie dunkel die Kontaktschatten sind, in Prozent des eigentlichen Sonnenschattens.",
     [UI_MENU_SHADOW_RANGE] = "Reichweite der Schattenstufen",
     [UI_MENU_SHADOW_RANGE_DESC] = "Schiebt die Stufen, an denen Schatten weicher werden (im Spiel 20, 40, 80 und 160 m), "
                                   "weiter weg. Verteilt die Shadow Map auf mehr Boden: Erhöhe dazu die Schattenauflösung. "

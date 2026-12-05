@@ -100,6 +100,24 @@ static uint64_t sun_object(uint64_t base) {
     return renderer ? linked(renderer + SUN_AT, base + SUN_CLASS) : 0;
 }
 
+// The world-space direction toward the sun (y up) into out, for the contact shadows (vk_contact.c vk_contact_mask): the
+// third row of cascade 0's light basis, the sun's axis, turned upwards (the light shines down, the sun and the moon
+// stand above the horizon). Read from guest memory as it is now, a frame or two ahead of the replay: the sun moves
+// slowly. 0 when the scene has no sun's shadow object, the row is not a unit vector, or it lies within 3 degrees of the
+// horizon: indoors the object keeps a basis of (0, 0, 1) that no sun is behind.
+int oot_sun_toward(float out[3]) {
+    const RtLoaded *m = ldr_module(0);
+    uint64_t sun = m ? sun_object(m->base) : 0;
+    uint64_t state = sun ? g64(sun + SUN_STATE) : 0, view = state ? g64(state + STATE_VIEW) : 0;
+    uint64_t cascade = view ? g64(view + VIEW_CASCADES) : 0;
+    float z[3];
+    if (!cascade || !plat_mem_read(cascade + C_BASIS + 32, z, sizeof z)) return 0;
+    float l = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]), s = z[1] < 0 ? -1.0f : 1.0f;
+    if (!(fabsf(l - 1) < 1e-2f) || !(fabsf(z[1]) > 0.05f * l)) return 0;
+    for (int j = 0; j < 3; j++) out[j] = s * z[j] / l;
+    return 1;
+}
+
 #if defined(RT_PATCH_PAGE)
 // Upstream puts these at +0xd80, +0xd90 and +0xda0, which the tracked models, the camera speed and the checked bloom
 // hold here: this tree's patch file calls them at +0xe00, +0xe10 and +0xe20.

@@ -109,6 +109,9 @@
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequeñas sombras del sol que los mapas de sombras no captan: en los pies, bajo las "
                                      "piedras, en la hierba y en los pliegues. Se trazan en pantalla tras la iluminación. "
                                      "Se aplica en el próximo inicio.",
+    [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Pequeñas sombras del sol que los mapas de sombras no captan: en los pies, bajo las piedras, en la hierba y en los pliegues. Se trazan en pantalla y solo quitan la luz del sol. Se aplica al instante.",
+    [UI_MENU_CONTACT_STRENGTH] = "Intensidad de las sombras de contacto",
+    [UI_MENU_CONTACT_STRENGTH_DESC] = "Lo oscuras que son las sombras de contacto, en porcentaje de la propia sombra del sol.",
     [UI_MENU_SHADOW_RANGE] = "Alcance de cascadas de sombra",
     [UI_MENU_SHADOW_RANGE_DESC] = "Aleja los escalones en los que las sombras se vuelven más suaves (20, 40, 80 y 160 m "
                                   "en el juego). Reparte el mapa de sombras sobre más terreno: sube con él Resolución de "

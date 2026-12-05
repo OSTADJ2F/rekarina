@@ -1,4 +1,6 @@
-// Screen-space contact shadows (REKARINA_CONTACT_SHADOWS, percent strength, 0 = off). TotK fills a full-resolution
+// Screen-space contact shadows. OoT's march into its sun-shadow mask instead: the section at the end of this file.
+//
+// TotK (REKARINA_CONTACT_SHADOWS, percent strength, 0 = off). TotK fills a full-resolution
 // G-buffer whose targets include a B10G11R11 scene colour, an R32F linear depth (view distance / far) and a D32F depth
 // (is_gbuffer), lights it in half resolution, and then composites the lighting into that scene colour in one pass
 // whose only target is the scene colour, with a D16 depth that sorts pixels into material classes (is_composite).
@@ -18,9 +20,13 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "contact_mask_spv.h"
 #include "contact_shadow_spv.h"
+#include "gfx.h"
 #include "host.h"
+#include "nvn_api.h"
 #include "vk_exec.h"
+#include "vk_rec.h"
 
 static struct {
     int tried, ok, strength, debug, logged;
@@ -36,11 +42,15 @@ static struct {
 } C;
 
 int vk_contact_strength(void) {
+#ifdef GAME_OOT
+    return 0;   // OoT's contact shadows go into its sun-shadow mask (vk_contact_mask below), not into the scene colour
+#else
     if (!C.tried) {
         int s = cfg_int("REKARINA_CONTACT_SHADOWS");
         C.strength = s < 0 ? 0 : s > 100 ? 100 : s;
     }
     return C.strength;
+#endif
 }
 
 static int init(VkCtx *c) {
@@ -178,6 +188,7 @@ void vk_contact_pass_begin(VkExec *ex) {
 }
 
 void vk_contact_release(void) {
+    vk_contact_mask_release();
     VkCtx *c = vk_ctx();
     if (!c || !C.tried) return;
     if (C.pipe) vkDestroyPipeline(c->device, C.pipe, NULL);
@@ -186,3 +197,168 @@ void vk_contact_release(void) {
     if (C.dsl) vkDestroyDescriptorSetLayout(c->device, C.dsl, NULL);
     memset(&C, 0, sizeof C);
 }
+
+#ifdef GAME_OOT
+// ---- OoT: contact shadows in the sun-shadow mask (REKARINA_CONTACT_SHADOWS on or off, REKARINA_CONTACT_STRENGTH in
+// percent; both apply at once). OoT draws forward, so there is no G-buffer to march through and no composite to
+// darken: every sun shadow goes through one RGBA8 mask at the scene's size that the lighting reads, its green holding
+// the hard shadows (vk_maskfilter.c). After the sun's pass into it (vk_maskfilter_pass_end, which finds the mask, the
+// scene depth and the camera) runtime/shaders/contact_mask.comp marches each pixel toward the sun through the scene's
+// depth and lowers green where something close stands in the way, before the mask's temporal filter runs. The game's
+// own screen-space term in red (a half-resolution chain) is left as it is; ours is at the mask's full size. The
+// lighting then takes the sun away there and nothing else: ambient and baked light stay the game's.
+//
+// The camera is the scene context block's (c3, rows 0-2 the view, rows 7-10 the projection: vk_dlaa.c ocam_vp); the
+// sun's direction is cascade 0's light basis in guest memory (oot_sunfit.c oot_sun_toward). The mask is written in
+// place: every single-sample colour image of an NVN2 game gets STORAGE usage (vk_texture.c create_tex).
+int oot_sun_toward(float out[3]);   // oot_sunfit.c
+
+#define MASK_MARCH 0.6f       // the march's length at 10 m, in metres (contact_mask.comp scales it with distance)
+#define MASK_FAR 40.0f        // the farthest pixel marched, in metres; the term fades out from 60 % of it (further on,
+                              // foliage cards speckle and the shadow maps are as fine as the term)
+
+static struct {
+    unsigned seen;       // cfg_version() + 1 at the last read, 0 before
+    int on, strength, debug;
+    int ready;           // the pipeline: 0 not made, 1 made, -1 failed
+    VkDescriptorSetLayout dsl;
+    VkPipelineLayout layout;
+    VkPipeline pipe;
+    VkSampler near;
+    uint64_t ran, noise;
+    int told_sun, told_proj, told_usage;
+} O;
+
+int vk_contact_mask_on(void) { return __atomic_load_n(&O.on, __ATOMIC_RELAXED); }
+
+// The replay thread, once a frame: the settings again when they changed (the menu applies them at once).
+void vk_contact_mask_settings(void) {
+    unsigned v = cfg_version() + 1;
+    if (O.seen == v) return;
+    O.seen = v;
+    int on = cfg_bool("REKARINA_CONTACT_SHADOWS"), s = cfg_int("REKARINA_CONTACT_STRENGTH");
+    s = s < 0 ? 0 : s > 100 ? 100 : s;
+    const char *e = cfg_get("REKARINA_CONTACT_DEBUG");   // 1: the mask's green is the contact term alone
+    int debug = e && *e && strcmp(e, "0");
+    on = on && (s > 0 || debug);
+    if (on != O.on || s != O.strength || debug != O.debug)
+        rt_log("vk: contact shadows %s%s", on ? "on" : "off", on ? (debug ? " (debug: the term alone)" : "") : "");
+    if (on && s != O.strength) rt_log("vk: contact shadows at %d %% strength", s);
+    O.strength = s, O.debug = debug;
+    __atomic_store_n(&O.on, on, __ATOMIC_RELAXED);
+}
+
+static int mask_pipeline(void) {
+    if (O.ready) return O.ready > 0;
+    O.ready = -1;
+    const VkCtx *c = vk_ctx();
+    VkDescriptorSetLayoutBinding b[2] = {
+        {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
+        {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL}};
+    VkDescriptorSetLayoutCreateInfo dci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                           .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR,
+                                           .bindingCount = 2, .pBindings = b};
+    VkPushConstantRange pr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 112};
+    VkSamplerCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_NEAREST,
+                              .minFilter = VK_FILTER_NEAREST, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                              .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                              .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .maxLod = 0};
+    VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                   .codeSize = sizeof contact_mask_spv, .pCode = contact_mask_spv};
+    VkShaderModule m = VK_NULL_HANDLE;
+    if (vkCreateDescriptorSetLayout(c->device, &dci, NULL, &O.dsl) != VK_SUCCESS) goto fail;
+    VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
+                                     .pSetLayouts = &O.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
+    if (vkCreatePipelineLayout(c->device, &li, NULL, &O.layout) != VK_SUCCESS ||
+        vkCreateSampler(c->device, &si, NULL, &O.near) != VK_SUCCESS ||
+        vkCreateShaderModule(c->device, &mi, NULL, &m) != VK_SUCCESS)
+        goto fail;
+    VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                      .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"},
+                                      .layout = O.layout};
+    VkResult r = vkCreateComputePipelines(c->device, VK_NULL_HANDLE, 1, &ci, NULL, &O.pipe);
+    vkDestroyShaderModule(c->device, m, NULL);
+    if (r != VK_SUCCESS) goto fail;
+    return (O.ready = 1);
+fail:
+    rt_log("vk: contact shadows off: their pipeline could not be created");
+    return 0;
+}
+
+// vk_maskfilter.c vk_maskfilter_pass_end, the replay thread, after the sun's pass into the mask: mask the mask's target,
+// depth the scene depth attached to its first pass (the same size), rows the camera's scene context block (rows 0-10).
+void vk_contact_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *depth, const float *rows) {
+    if (!O.on || !rows || !mask->img || !depth->img || mask->is3d || mask->blocks) return;
+    if (!(mask->img->usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
+        if (!O.told_usage++) rt_log("vk: contact shadows skipped: the shadow mask is not a storage image");
+        return;
+    }
+    float sun[3];
+    if (!oot_sun_toward(sun)) {
+        if (!O.told_sun++) rt_log("vk: contact shadows wait for the sun's shadow object");
+        return;
+    }
+    // the projection: rows 7-10; only its x and y rows may mix in z (the jitter, an off-centre view), its z and w rows
+    // carry z and w alone (contact_mask.comp solves the view position from them)
+    const float *P = rows + 28;
+    if (fabsf(P[1]) > 1e-4f || fabsf(P[4]) > 1e-4f || fabsf(P[8]) > 1e-4f || fabsf(P[9]) > 1e-4f ||
+        fabsf(P[12]) > 1e-4f || fabsf(P[13]) > 1e-4f || !(fabsf(P[0]) > 1e-4f) || !(fabsf(P[5]) > 1e-4f)) {
+        if (!O.told_proj++)
+            rt_log("vk: contact shadows skipped: a projection they cannot invert (%g %g %g %g / %g %g %g %g)", P[0], P[1],
+                   P[2], P[3], P[4], P[5], P[6], P[7]);
+        return;
+    }
+    float l[3];   // toward the sun in view space: the view's rows (right, up, back) applied to the world direction
+    for (int i = 0; i < 3; i++) l[i] = rows[i * 4] * sun[0] + rows[i * 4 + 1] * sun[1] + rows[i * 4 + 2] * sun[2];
+    float ll = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+    if (!(ll > 1e-6f) || !mask_pipeline()) return;
+    VkImageView mv = vk_exec_target_view(mask->img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
+                                         VK_IMAGE_ASPECT_COLOR_BIT, mask->level, mask->base_layer, 1, 0);
+    VkImageView zv = vk_exec_target_view(depth->img, depth->format, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT,
+                                         depth->level, depth->base_layer, 1, 0);
+    if (!mv || !zv) return;
+    float pc[28];
+    memcpy(pc, P, 16 * sizeof(float));
+    float pc2[12] = {l[0] / ll, l[1] / ll, l[2] / ll, MASK_MARCH,
+                     (float)mask->width, (float)mask->height, nvn_depth_minus_w() ? 1.0f : 0.0f, (float)(O.noise++ & 63),
+                     (float)O.strength / 100.0f, O.debug ? 1.0f : 0.0f, MASK_FAR, 0};
+    memcpy(pc + 16, pc2, sizeof pc2);
+    if (!O.ran)
+        rt_log("vk: contact shadows on a %ux%u mask, toward the sun %.3f %.3f %.3f (world), %.3f %.3f %.3f (view)",
+               mask->width, mask->height, sun[0], sun[1], sun[2], pc[16], pc[17], pc[18]);
+    VkCommandBuffer cb = ex->cb;
+    VkDescriptorImageInfo zi = {O.near, zv, VK_IMAGE_LAYOUT_GENERAL}, oi = {VK_NULL_HANDLE, mv, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet w[2] = {
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &zi},
+        {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 1, .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .pImageInfo = &oi}};
+    mem_barrier(cb);   // the mask passes' writes, before the march reads and writes the mask
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, O.pipe);
+    rec_push(vk_pipeline_push_fn(), cb, VK_PIPELINE_BIND_POINT_COMPUTE, O.layout, 0, 2, w);
+    vkCmdPushConstants(cb, O.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+    vkCmdDispatch(cb, (mask->width + 7) / 8, (mask->height + 7) / 8, 1);
+    mem_barrier(cb);   // the filter and the lighting read the lowered mask
+    ex->recorded += 5;
+    vk_exec_draw_new_cb();   // the game's bound compute pipeline and descriptors were replaced: bind them again
+    if (++O.ran % 6000 == 0) rt_log("vk: contact shadows ran %llu frames", (unsigned long long)O.ran);
+}
+
+void vk_contact_mask_release(void) {
+    VkCtx *c = vk_ctx();
+    if (!c) return;
+    if (O.pipe) vkDestroyPipeline(c->device, O.pipe, NULL);
+    if (O.near) vkDestroySampler(c->device, O.near, NULL);
+    if (O.layout) vkDestroyPipelineLayout(c->device, O.layout, NULL);
+    if (O.dsl) vkDestroyDescriptorSetLayout(c->device, O.dsl, NULL);
+    O.pipe = VK_NULL_HANDLE, O.near = VK_NULL_HANDLE, O.layout = VK_NULL_HANDLE, O.dsl = VK_NULL_HANDLE, O.ready = 0;
+}
+#else   // TotK: its contact shadows darken the scene colour (above)
+int vk_contact_mask_on(void) { return 0; }
+void vk_contact_mask_settings(void) {}
+void vk_contact_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *depth, const float *rows) {
+    (void)ex, (void)mask, (void)depth, (void)rows;
+}
+void vk_contact_mask_release(void) {}
+#endif

@@ -107,6 +107,9 @@
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Kleine zonneschaduwen die de shadow maps missen: bij voeten, onder stenen, in gras "
                                      "en plooien. Ze worden na de belichting op het scherm getraceerd. Wordt actief bij "
                                      "de volgende start.",
+    [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Kleine zonneschaduwen die de shadow maps missen: bij voeten, onder stenen, in gras en plooien. Op het scherm berekend; ze nemen alleen het zonlicht weg. Werkt meteen.",
+    [UI_MENU_CONTACT_STRENGTH] = "Sterkte van contactschaduwen",
+    [UI_MENU_CONTACT_STRENGTH_DESC] = "Hoe donker de contactschaduwen zijn, in procent van de zonneschaduw zelf.",
     [UI_MENU_SHADOW_RANGE] = "Bereik schaduwcascades",
     [UI_MENU_SHADOW_RANGE_DESC] = "Schuift de afstanden waarop schaduwen zachter worden (20, 40, 80 en 160 m in het spel) "
                                   "verder weg. Verdeelt de shadow map over meer grond: verhoog daarbij de "

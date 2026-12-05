@@ -108,6 +108,9 @@
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Petites ombres du soleil que les cartes d'ombres manquent : aux pieds, sous les pierres, "
                                      "dans l'herbe et les plis. Tracées à l'écran après l'éclairage. Prend effet au prochain "
                                      "démarrage.",
+    [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Petites ombres du soleil que les cartes d'ombres manquent : aux pieds, sous les pierres, dans l'herbe et les plis. Tracées à l'écran, elles ne retirent que la lumière du soleil. S'applique immédiatement.",
+    [UI_MENU_CONTACT_STRENGTH] = "Intensité des ombres de contact",
+    [UI_MENU_CONTACT_STRENGTH_DESC] = "L'obscurité des ombres de contact, en pourcentage de l'ombre du soleil elle-même.",
     [UI_MENU_SHADOW_RANGE] = "Portée des cascades d'ombres",
     [UI_MENU_SHADOW_RANGE_DESC] = "Repousse plus loin les paliers où les ombres s'adoucissent (20, 40, 80 et 160 m dans le "
                                   "jeu). Étale la carte d'ombres sur plus de terrain : augmentez aussi Résolution des ombres. "

@@ -91,7 +91,7 @@ static int filter_on(void) {
 // vk_exec_draw.c, each draw (any thread): the scene context block the scene's draws into its depth use, counted for the
 // frame (the one most of them use is the camera, as vk_dlaa.c vk_dlaa_draw picks it).
 void vk_maskfilter_draw(VkExec *ex) {
-    if (!filter_on()) return;
+    if (!filter_on() && !vk_contact_mask_on()) return;   // the contact shadows (vk_contact.c) take the camera too
     const VkExecTarget *z = &ex->depth;
     const p_bind_buf *b = &ex->ubo[0][0];   // c3
     if (!z->image || z->format != VK_FORMAT_D32_SFLOAT || z->width < 640 || b->size != OCAM_BLOCK || !b->addr ||
@@ -188,9 +188,8 @@ static void barrier_all(VkCommandBuffer cb) {
     vkCmdPipelineBarrier2(cb, &di);
 }
 
-// This frame's camera: the reprojection from this frame's clip space to last frame's into out (rows); 0 when there is
-// none (no camera this frame, or none last frame).
-static int camera(float out[16]) {
+// This frame's camera: rows 0-10 of the scene context block most of the frame's scene draws used, or NULL.
+static const float *camera_rows(void) {
     uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1, addr = 0;
     uint32_t best = 0;
     plat_mutex_lock(&M.lock);
@@ -198,7 +197,12 @@ static int camera(float out[16]) {
         for (int i = 0; i < M.ncam; i++)
             if (M.cam_n[i] > best) best = M.cam_n[i], addr = M.cam_addr[i];
     plat_mutex_unlock(&M.lock);
-    const float *rows = addr ? (const float *)vk_usnap_bytes(addr, OCAM_BYTES) : NULL;
+    return addr ? (const float *)vk_usnap_bytes(addr, OCAM_BYTES) : NULL;
+}
+
+// The reprojection from this frame's clip space (the camera's rows) to last frame's into out (rows); 0 when there is
+// none (no camera this frame, or none last frame).
+static int camera(const float *rows, float out[16]) {
     if (!rows) {
         M.prev_ok = 0;
         return 0;
@@ -218,11 +222,11 @@ static int camera(float out[16]) {
     return ok;
 }
 
-static void run(VkExec *ex, const VkExecTarget *t) {
+static void run(VkExec *ex, const VkExecTarget *t, const float *rows) {
     VkCommandBuffer cb = ex->cb;
     const VkTexImage *mi = t->img;
     float m[16];
-    int have = camera(m);
+    int have = camera(rows, m);
     if (!mi || !(mi->usage & VK_IMAGE_USAGE_SAMPLED_BIT) || t->is3d || t->blocks || !M.depth.image || !M.depth.img ||
         M.depth.width != t->width || M.depth.height != t->height || !make_pipeline() || !history(t->width, t->height)) {
         static int told;
@@ -287,9 +291,12 @@ static void run(VkExec *ex, const VkExecTarget *t) {
 
 // vk_exec.c vk_exec_pass_end, the replay thread, after the pass ended: a pass into one RGBA8 target of the scene depth's
 // size with that depth attached is the mask's (the first of the frame names the mask and the depth); a later pass into
-// the same image without a depth is the sun's, the mask's last: the filter runs after it.
+// the same image without a depth is the sun's, the mask's last: the contact shadows (vk_contact.c vk_contact_mask) and
+// then the filter run after it.
 void vk_maskfilter_pass_end(VkExec *ex) {
-    if (!filter_on()) return;
+    vk_contact_mask_settings();
+    int contact = vk_contact_mask_on();
+    if (!filter_on() && !contact) return;
     const VkExecTarget *c = &ex->color[0], *z = &ex->depth;
     if (ex->pass_ncolor != 1 || !c->image || c->format != VK_FORMAT_R8G8B8A8_UNORM || c->width < 640 || c->samples > 1)
         return;
@@ -300,5 +307,8 @@ void vk_maskfilter_pass_end(VkExec *ex) {
     }
     if (z->image || M.mask_frame != f || c->image != M.mask || M.done) return;
     M.done = 1;
-    run(ex, c);
+    const float *rows = camera_rows();
+    if (contact && M.depth.width == c->width && M.depth.height == c->height) vk_contact_mask(ex, c, &M.depth, rows);
+    if (filter_on()) run(ex, c, rows);
+    else M.prev_ok = 0;
 }

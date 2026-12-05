@@ -1311,7 +1311,13 @@ static void tab_screen(float scale, const MenuTarget *target) {
         static const UiTextId texq[] = {UI_MENU_TEX_QUALITY_AUTO, UI_MENU_TEX_QUALITY_FULL, UI_MENU_TEX_QUALITY_HALF,
                                         UI_MENU_TEX_QUALITY_QUARTER};
         opt_choice("REKARINA_TEX_QUALITY", UI_MENU_TEX_QUALITY, texq, 4, UI_MENU_TEX_QUALITY_DESC);
-        if (rt_patch_set("sunfit") >= 0) row_sun_shadow();
+        if (rt_patch_set("sunfit") >= 0) {   // the build whose sun object vk_contact.c reads (oot_sunfit.c)
+            row_sun_shadow();
+            opt_toggle("REKARINA_CONTACT_SHADOWS", UI_MENU_CONTACT_SHADOWS, UI_MENU_CONTACT_SHADOWS_DESC_OOT);
+            if (cfg_bool("REKARINA_CONTACT_SHADOWS"))
+                opt_slider("REKARINA_CONTACT_STRENGTH", UI_MENU_CONTACT_STRENGTH, 10, 100, UI_MENU_CONTACT_STRENGTH_DESC, 10,
+                           "%.0f %%");
+        }
         if (rt_patch_set("fov") >= 0) opt_slider("REKARINA_FOV", UI_MENU_FOV, 70, 140, UI_MENU_FOV_DESC_OOT, 5, "%.0f %%");
 #endif
         static const char *const aniso[] = {"game", "2", "4", "8", "16"};

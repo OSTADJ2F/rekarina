@@ -4807,3 +4807,35 @@ with the Radeon's own mesh shaders at the same frames. The identity: 70 s on the
 1.2.8's translator and with this one: every module both wrote is byte for byte the same (3,863 files; the differences
 are stored inputs and the provisional keys in .res.json, which follow the run's constants). `tools/update_cost.py` from
 1.2.8: only the compile step runs again; no shader is translated again.
+
+## 2026-12-04: contact shadows in the sun-shadow mask (`REKARINA_CONTACT_SHADOWS`, `REKARINA_CONTACT_STRENGTH`)
+
+The contact shadows TotK had (`runtime/vk_contact.c`) march through its G-buffer's linear depth and darken its composed
+scene colour; OoT draws forward and has neither. What it has is the sun-shadow mask (RGBA8 at the scene's size, green
+the hard shadows, see "the shadow mask filtered over time"), so OoT's contact shadows go there: after the sun's pass into
+the mask (`vk_maskfilter_pass_end`, which already finds the mask, the scene depth and the camera), `vk_contact_mask`
+runs `runtime/shaders/contact_mask.comp`: each pixel within 40 m steps 16 times toward the sun (0.6 m at 10 m, longer
+further away) through the D32F scene depth and lowers green to 1 - strength where something 1.5 cm to 20 cm (more with
+distance) in front of the ray blocks it, before the mask's temporal filter. So only the sun's light is taken away: the
+lighting does the rest, ambient and baked light stay the game's. The game's own screen-space term in red (a chain of
+1280x720 R8 targets) is left alone. The mask is written in place: every single-sample colour image of an NVN2 game has
+STORAGE usage.
+
+- The sun's direction: the third row of cascade 0's light basis in guest memory (`oot_sunfit.c oot_sun_toward`, the
+  objects that file walks), turned upwards, then into view space by the scene context block's view rows. In the field
+  at night (the moon) it read 0.398 0.618 0.678. Indoors the object keeps a basis of (0, 0, 1): the first test, in a
+  torch-lit room, marched sideways and shadowed every wall edge; a direction within 3 degrees of the horizon now counts
+  as no sun, and the pass waits.
+- The projection: rows 7-10 of the block; the shader solves the view position from rows 2 and 3 (z and w terms only,
+  checked on the CPU, which also allows the jitter in rows 0 and 1), clip depth -w..w by `nvn_depth_minus_w`.
+- `REKARINA_CONTACT_DEBUG=1` writes the term alone into green (the game's shadows gone), which is how it was checked: in
+  the field at the drawbridge, crisp shadows under the hero's feet, behind the chains, between the bridge's planks and
+  on the edges of the cliff and the gate; foliage beyond about 40 m speckled (cards in front of cards), hence the 40 m
+  range with the fade from 24 m.
+- Settings: the Screen tab's 3D rendering group shows a toggle (with the `sunfit` set, the build whose objects the
+  direction comes from) and, when it is on, the strength (10-100 %, default 70). Both apply at once
+  (`vk_contact_mask_settings` reads them again on a `cfg_version` change). Off by default. TotK keeps its strength
+  setting; `vk_contact_strength` is 0 in OoT.
+- Not yet measured: the pass's GPU time (one 8x8 dispatch over the mask, 16 depth reads a pixel) and a daytime scene
+  side by side; two runs into the same place differ in the camera, so the picture with and without it is compared live,
+  with the toggle.

@@ -101,6 +101,9 @@
     [UI_MENU_CONTACT_SHADOWS] = "접촉 그림자",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "그림자 맵이 놓치는 작은 태양 그림자입니다. 발밑, 돌 아래, 풀과 주름 사이 등에 "
                                      "생깁니다. 라이팅 후 화면에서 추적합니다. 다음 실행부터 적용됩니다.",
+    [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "그림자 맵이 놓치는 작은 태양 그림자입니다. 발밑, 돌 아래, 풀과 주름 사이 등에 생깁니다. 화면에서 계산하며 햇빛만 가립니다. 바로 적용됩니다.",
+    [UI_MENU_CONTACT_STRENGTH] = "접촉 그림자 강도",
+    [UI_MENU_CONTACT_STRENGTH_DESC] = "접촉 그림자의 진하기로, 태양 그림자에 대한 비율(%)입니다.",
     [UI_MENU_SHADOW_RANGE] = "그림자 캐스케이드 범위",
     [UI_MENU_SHADOW_RANGE_DESC] = "그림자가 부드러워지는 단계(게임 기본 20, 40, 80, 160 m)를 더 멀리 옮깁니다. 그림자 "
                                   "맵이 더 넓은 지면에 펼쳐지므로 그림자 해상도도 함께 높이세요. 다음 실행부터 "

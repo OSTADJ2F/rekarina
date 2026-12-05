@@ -140,6 +140,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Contact shadows",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. "
                                      "Traced on the screen after lighting. Takes effect at the next start.",
+    [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Small sun shadows the shadow maps miss: at feet, under stones, in grass and creases. Traced on the screen and taken from sunlight only. Applies at once.",
+    [UI_MENU_CONTACT_STRENGTH] = "Contact shadow strength",
+    [UI_MENU_CONTACT_STRENGTH_DESC] = "How dark the contact shadows are, in percent of the sun's own shadow.",
     [UI_MENU_SHADOW_RANGE] = "Shadow cascade range",
     [UI_MENU_SHADOW_RANGE_DESC] = "Moves the steps where shadows turn softer (the game's 20, 40, 80 and 160 m) further "
                                   "away. Spreads the shadow map over more ground: raise Shadow resolution with it. "
@@ -882,6 +885,9 @@ static const char *const text_ru[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS] = "Контактные тени",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Мелкие тени от солнца, которых нет на картах теней: у ног, под камнями, в траве и "
                                      "складках. Считаются по экрану после освещения. Действует после перезапуска.",
+    [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Мелкие тени от солнца, которых нет на картах теней: у ног, под камнями, в траве и складках. Строятся по экрану и убирают только солнечный свет. Применяется сразу.",
+    [UI_MENU_CONTACT_STRENGTH] = "Сила контактных теней",
+    [UI_MENU_CONTACT_STRENGTH_DESC] = "Насколько темны контактные тени, в процентах от собственной тени солнца.",
     [UI_MENU_SHADOW_RANGE] = "Дальность каскадов теней",
     [UI_MENU_SHADOW_RANGE_DESC] = "Отодвигает границы, за которыми тени становятся мягче (в игре 20, 40, 80 и 160 м). "
                                   "Карта теней растягивается на большую площадь, поэтому вместе с этим поднимайте "
@@ -1983,6 +1989,9 @@ static const char *const text_pt_br[UI_TEXT_COUNT] = {
     [UI_MENU_CONTACT_SHADOWS_DESC] = "Pequenas sombras do sol que os mapas de sombra não pegam: nos pés, sob pedras, "
                                      "na grama e em dobras. Traçadas na tela depois da iluminação. Vale no próximo "
                                      "início.",
+    [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "Pequenas sombras do sol que os mapas de sombra não pegam: nos pés, sob pedras, na grama e em dobras. Traçadas na tela e aplicadas só à luz do sol. Vale na hora.",
+    [UI_MENU_CONTACT_STRENGTH] = "Intensidade das sombras de contato",
+    [UI_MENU_CONTACT_STRENGTH_DESC] = "Quão escuras ficam as sombras de contato, em porcentagem da própria sombra do sol.",
     [UI_MENU_PCSS] = "Sombras suaves",
     [UI_MENU_PCSS_DESC] = "Sombras do sol nítidas onde um objeto toca o chão e mais suaves quanto mais longe a sombra "
                           "cai (PCSS). 0 mantém o filtro do jogo. Vale no próximo início.",
@@ -2775,6 +2784,9 @@ static const char *const text_zh_hans[UI_TEXT_COUNT] = {
     [UI_MENU_SHADOW_RANGE_DESC] = "把阴影变柔和的分界（游戏中为 20、40、80 和 160 米）推得更远。阴影贴图会覆盖更大的地面，请同时提高阴影分辨率。下次启动时生效。",
     [UI_MENU_CONTACT_SHADOWS] = "接触阴影",
     [UI_MENU_CONTACT_SHADOWS_DESC] = "阴影贴图遗漏的细小太阳阴影：脚下、石头下、草丛和褶皱中。在光照之后于屏幕空间追踪。下次启动时生效。",
+    [UI_MENU_CONTACT_SHADOWS_DESC_OOT] = "阴影贴图遗漏的细小太阳阴影：脚下、石头下、草丛和褶皱中。在屏幕空间追踪，只遮挡阳光。立即生效。",
+    [UI_MENU_CONTACT_STRENGTH] = "接触阴影强度",
+    [UI_MENU_CONTACT_STRENGTH_DESC] = "接触阴影的深浅，以太阳本身阴影的百分比表示。",
     [UI_MENU_PCSS] = "柔和阴影",
     [UI_MENU_PCSS_DESC] = "物体接触地面处的太阳阴影锐利，阴影投得越远越柔和（PCSS）。0 保留游戏自身的过滤。下次启动时生效。",
     [UI_MENU_DLAA] = "NVIDIA DLSS / DLAA",
