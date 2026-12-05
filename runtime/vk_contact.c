@@ -241,7 +241,7 @@ void vk_contact_mask_settings(void) {
     const char *e = cfg_get("REKARINA_CONTACT_DEBUG");   // 1: the mask's green is the contact term alone
     int debug = e && *e && strcmp(e, "0");
     on = on && (s > 0 || debug);
-    if (on != O.on || s != O.strength || debug != O.debug)
+    if (on != O.on || debug != O.debug)
         rt_log("vk: contact shadows %s%s", on ? "on" : "off", on ? (debug ? " (debug: the term alone)" : "") : "");
     if (on && s != O.strength) rt_log("vk: contact shadows at %d %% strength", s);
     O.strength = s, O.debug = debug;
