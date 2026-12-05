@@ -6,8 +6,8 @@
 // sectors still clear. The ambient occlusion is the share of clear sectors; the bounce light of a sample is weighted by
 // the sectors it newly hides.
 //
-// tests/vbgi_bits_check.c compiles this file as C: keep to float, uint, vec3, dot, acos, clamp, floor, ceil and
-// bitCount, and cast through VB_U and VB_F.
+// tests/vbgi_bits_check.c compiles this file as C: keep to float, uint, vec3, dot, acos, clamp, floor, ceil, isnan,
+// isinf and bitCount, and cast through VB_U and VB_F.
 #ifndef VB_U
 #define VB_U(x) uint(x)
 #define VB_F(x) float(x)
@@ -36,3 +36,12 @@ float vbgi_visible(uint bits) { return 1.0 - VB_F(bitCount(bits)) / 32.0; }
 float vbgi_horizon01(vec3 dir, vec3 V, float n_angle, float side) {
     return clamp(0.5 + (side * acos(clamp(dot(dir, V), -1.0, 1.0)) - n_angle) / VB_PI, 0.0, 1.0);
 }
+
+// A denoise tap's weight against its neighbourhood: a tap brighter than four times the neighbourhood's mean luminance
+// counts by 4 mean / its own, so that a sample that met a torch or a glint (the lit picture runs to tens of thousands)
+// does not light up a patch for one frame and another the next. Scale-free: the picture's exposure does not matter.
+float vbgi_outlier_weight(float lum, float mean) { return lum <= 4.0 * mean ? 1.0 : 4.0 * mean / lum; }
+
+// 0 for a value that is not a finite number (an infinite or NaN texel of the lit picture), so that it cannot spread
+// through the denoise and the history.
+float vbgi_finite(float v) { return isnan(v) || isinf(v) ? 0.0 : v; }

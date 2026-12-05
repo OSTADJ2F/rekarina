@@ -40,6 +40,14 @@ int main(void) {
     NEAR(vbgi_horizon01(side, V, 0.0f, 1.0f), 1.0f);
     NEAR(vbgi_horizon01(side, V, 0.0f, -1.0f), 0.0f);
     NEAR(vbgi_horizon01(V, V, PI_ / 4, 1.0f), 0.25f);
+    // a tap far brighter than its neighbourhood (a torch, a glint) counts for less: no sparkle in the bounce
+    NEAR(vbgi_outlier_weight(1.0f, 1.0f), 1.0f);
+    NEAR(vbgi_outlier_weight(4.0f, 1.0f), 1.0f);
+    NEAR(vbgi_outlier_weight(40.0f, 1.0f), 0.1f);
+    NEAR(vbgi_outlier_weight(0.0f, 0.0f), 1.0f);
+    NEAR(vbgi_finite(2.0f), 2.0f);
+    NEAR(vbgi_finite(INFINITY), 0.0f);
+    NEAR(vbgi_finite(NAN), 0.0f);
     if (!fails) printf("vbgi_bits_check: all passed\n");
     return fails != 0;
 }

@@ -1,6 +1,12 @@
 #version 450
 // Visibility bitmask (runtime/vk_vbgi.c), the spatial pass: a 5x5 average of the trace at half the size, a neighbour
-// weighted by how near its distance is to the centre's and how close its normal, so that edges stay sharp.
+// weighted by how near its distance is to the centre's and how close its normal, so that edges stay sharp. The bounce
+// light's taps are also weighted against the patch's mean luminance (vbgi_bits.glsl vbgi_outlier_weight): a sample that
+// met a torch or a glint would otherwise light a patch one frame and another the next, a sparkle the temporal pass's
+// clamp cannot hold, since the spike is inside the range it clamps to.
+#extension GL_GOOGLE_include_directive : require
+#include "vbgi_bits.glsl"
+
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D trace_tex;   // the trace (nearest)
@@ -19,17 +25,28 @@ void main() {
         imageStore(denoise_out, p, c);
         return;
     }
-    vec4 sum = c;
-    float ws = 1.0;
-    for (int dy = -2; dy <= 2; dy++)
-        for (int dx = -2; dx <= 2; dx++) {
-            ivec2 q = p + ivec2(dx, dy);
-            if ((dx == 0 && dy == 0) || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
-            vec4 gs = texelFetch(geo_tex, q, 0);
-            if (gs.w <= 0.0) continue;
-            float w = exp(-32.0 * abs(gs.w - g.w) / g.w) * pow(max(dot(g.xyz, gs.xyz), 0.0), 8.0);
-            sum += texelFetch(trace_tex, q, 0) * w;
-            ws += w;
-        }
-    imageStore(denoise_out, p, sum / ws);
+    const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
+    float wt[25];
+    float wsum = 0.0, lsum = 0.0;
+    for (int k = 0; k < 25; k++) {   // the taps' weights by distance and normal, and the patch's mean luminance
+        ivec2 q = p + ivec2(k % 5 - 2, k / 5 - 2);
+        wt[k] = 0.0;
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+        vec4 gs = texelFetch(geo_tex, q, 0);
+        if (gs.w <= 0.0) continue;
+        wt[k] = k == 12 ? 1.0 : exp(-32.0 * abs(gs.w - g.w) / g.w) * pow(max(dot(g.xyz, gs.xyz), 0.0), 8.0);
+        wsum += wt[k];
+        lsum += wt[k] * dot(texelFetch(trace_tex, q, 0).rgb, LUM);
+    }
+    float mean = lsum / wsum;
+    vec3 rgb = vec3(0.0);
+    float a = 0.0, wr = 0.0;
+    for (int k = 0; k < 25; k++) {
+        if (wt[k] <= 0.0) continue;
+        vec4 s = texelFetch(trace_tex, p + ivec2(k % 5 - 2, k / 5 - 2), 0);
+        float w = wt[k] * vbgi_outlier_weight(dot(s.rgb, LUM), mean);
+        rgb += s.rgb * w, wr += w;
+        a += s.a * wt[k];
+    }
+    imageStore(denoise_out, p, vec4(rgb / max(wr, 1e-6), a / wsum));
 }

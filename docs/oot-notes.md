@@ -4873,7 +4873,7 @@ these compute passes at the mask's size:
    shaderImageGatherExtended).
 4. `cortao_apply.comp`: the history reprojected by the camera (as the mask's own filter does), held within this
    frame's 3x3 range, weight 0.9, into one of two R8 history images.
-5. `cortao_composite.comp`, at the first pass that draws over the lit picture (`vk_cortao_pass_begin`, below): the lit
+5. `cortao_composite.comp`, at the first pass that draws over the lit picture (`vk_cortao_composite`, at the moment `vk_ssfx_pass_begin` finds, below): the lit
    picture times mix(1, ours, strength), the strength halved where the mask says the sun lights the pixel.
    `REKARINA_AO_DEBUG=1` writes ours as the picture, in grey.
 
@@ -4910,7 +4910,7 @@ the light culling (compute); the sun-shadow mask (RGBA8 at the scene's size, wit
 a dozen or so into the scene's B10G11R11 picture with a copy of the scene depth (they test for equality); then the fog,
 the see-through things and the effects into that picture with the scene depth itself, then the bloom chain.
 
-The composite (`vk_cortao_pass_begin`, called from `vk_exec_pass_begin` beside `vk_contact_pass_begin`): a lit pass is
+The composite (`vk_ssfx_pass_begin`, formerly `vk_cortao_pass_begin`, called from `vk_exec_pass_begin` beside `vk_contact_pass_begin`): a lit pass is
 one into a B10G11R11 colour of the mask's size with a D32F depth that is not the scene depth; the scene's picture is
 the one whose run of lit passes was longest the frame before (the skin layer's run is one pass, and it is also drawn
 with the scene depth afterwards, which the first try took for the end of the lighting: the debug view stayed the

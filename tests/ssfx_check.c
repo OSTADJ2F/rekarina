@@ -69,6 +69,14 @@ static void resolve_clamps(void) {
     CHECK(resolve(1, "vbgi", 50, 1000, -5, 0).radius_cm == 400);
 }
 
+// The history is last frame's only when the composite ran on the frame before (the reprojection spans one frame)
+static void history_fresh(void) {
+    CHECK(vbgi_history_ok(1, 1, 41, 42));
+    CHECK(!vbgi_history_ok(1, 1, 40, 42));   // a frame made the mask but had no composite
+    CHECK(!vbgi_history_ok(0, 1, 41, 42));
+    CHECK(!vbgi_history_ok(1, 0, 41, 42));
+}
+
 static void half_sizes(void) {
     CHECK(vbgi_half(1494) == 747), CHECK(vbgi_half(963) == 482), CHECK(vbgi_half(1) == 1);
 }
@@ -80,6 +88,7 @@ int main(void) {
     resolve_vbgi_ao_only();
     resolve_clamps();
     half_sizes();
+    history_fresh();
     if (!fails) printf("ssfx_check: all passed\n");
     return fails != 0;
 }

@@ -2,7 +2,10 @@
 // Visibility bitmask (runtime/vk_vbgi.c), the bounce light's source: the lit picture as the game's opaque lighting
 // left it (before the fog), at half the size. Each half-size texel averages the texels of its 2x2 block whose
 // distance is within 10 % of the one the half-size geometry kept (vbgi_down.comp), so that light from a surface behind
-// does not bleed into the one in front.
+// does not bleed into the one in front. A texel that is not a finite number counts as black.
+#extension GL_GOOGLE_include_directive : require
+#include "vbgi_bits.glsl"
+
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D geo_tex;                         // the half-size geometry (nearest)
@@ -29,7 +32,8 @@ void main() {
         ivec2 q = min(p * 2 + ivec2(k & 1, k >> 1), last);
         float dq = texelFetch(normal_tex, q, 0).w;
         if (dq <= 0.0 || abs(dq - d) > 0.1 * d) continue;
-        sum += imageLoad(scene, q).rgb;
+        vec3 v = imageLoad(scene, q).rgb;
+        sum += vec3(vbgi_finite(v.r), vbgi_finite(v.g), vbgi_finite(v.b));
         n += 1.0;
     }
     imageStore(light_out, p, vec4(n > 0.0 ? sum / n : vec3(0.0), 1.0));

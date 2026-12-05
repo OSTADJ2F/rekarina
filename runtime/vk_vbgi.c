@@ -53,6 +53,7 @@ static struct {
     VmaAllocation geo_mem, light_mem, raw_mem, den_mem, hist_mem[2];
     VkImageView geo_view, light_view, raw_view, den_view, hist_view[2];
     int cur, hist_ok, fresh;
+    uint64_t hist_frame;   // the SsfxFrame.frame of the last composite: the history's
     uint64_t ran;
     int told_on, told_images, told_scene, told_composite;
 } V;
@@ -200,7 +201,7 @@ void vk_vbgi_composite(VkExec *ex, const SsfxFrame *f, const VkExecTarget *lit) 
     VkDescriptorImageInfo ho = {VK_NULL_HANDLE, V.hist_view[o], VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet w4[4] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &den_r), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &hi),
                                   WRITE(2, COMBINED_IMAGE_SAMPLER, 1, &geo), WRITE(3, STORAGE_IMAGE, 1, &ho)};
-    TemporalPush mp = {{0}, {(float)hw, (float)hh, VB_HIST_WEIGHT, f->have_reproj && V.hist_ok ? 1.0f : 0.0f},
+    TemporalPush mp = {{0}, {(float)hw, (float)hh, VB_HIST_WEIGHT, vbgi_history_ok(f->have_reproj, V.hist_ok, V.hist_frame, f->frame) ? 1.0f : 0.0f},
                        {cam->depth_scale, cam->depth_offset, f->minus_w ? 1.0f : 0.0f, 0}};
     if (f->have_reproj) memcpy(mp.m, f->reproj, sizeof mp.m);
     ssfx_push(cb, &V.pass[P_TEMPORAL], 4, w4, &mp, sizeof mp);
@@ -218,7 +219,7 @@ void vk_vbgi_composite(VkExec *ex, const SsfxFrame *f, const VkExecTarget *lit) 
     vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
     ssfx_barrier(cb);   // the pass that follows draws over the changed picture
     ex->recorded += 15;
-    V.cur = hp, V.hist_ok = 1;
+    V.cur = hp, V.hist_ok = 1, V.hist_frame = f->frame;
     if (!V.told_composite++) rt_log("vk: visibility bitmask composited into a %ux%u lit picture", w, h);
     if (++V.ran % 6000 == 0) rt_log("vk: visibility bitmask ran %llu frames", (unsigned long long)V.ran);
 }

@@ -79,3 +79,10 @@ static inline int ssfx_camera(const float *rows, int minus_w, SsfxCamera *o) {
 
 // The visibility bitmask's images are half the scene's size, rounded up (runtime/vk_vbgi.c).
 static inline uint32_t vbgi_half(uint32_t n) { return (n + 1) / 2; }
+
+// The visibility bitmask's history holds last frame's term only when its composite ran on the frame before: a frame
+// that made the mask but found no lit picture (after a pause, a menu or a load) moves the reprojection on but not the
+// history. frame and hist_frame count the frames that made the mask (SsfxFrame.frame).
+static inline int vbgi_history_ok(int have_reproj, int hist_ok, uint64_t hist_frame, uint64_t frame) {
+    return have_reproj && hist_ok && hist_frame + 1 == frame;
+}
