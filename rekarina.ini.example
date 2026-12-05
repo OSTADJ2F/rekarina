@@ -242,10 +242,10 @@
 # sun's light is taken away. TotK: the strength in percent (0 = off), read at start.
 # contact_shadows = 0
 # contact_strength = 70
-# OoT: screen-space ambient occlusion (CORTAO): darkens creases, corners and the ground under things where light from
-# the sky is blocked, at the screen's full size, on top of the game's own half-size term. 1 on, 0 off, with
-# ao_strength in percent (0 to 100, default 100) and ao_radius in centimetres (25 to 400, default 100: how far away an
-# occluder still counts); all three apply at once.
+# OoT: screen-space ambient occlusion (CORTAO): darkens creases, corners and the ground under things where light is
+# blocked, at the screen's full size, for every light of the scene (the sky's, the lamps', the sun's by half). 1 on,
+# 0 off, with ao_strength in percent (0 to 100, default 100) and ao_radius in centimetres (25 to 400, default 100: how
+# far away an occluder still counts); all three apply at once.
 # ao = 0
 # ao_strength = 100
 # ao_radius = 100

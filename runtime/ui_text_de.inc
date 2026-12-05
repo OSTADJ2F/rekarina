@@ -111,7 +111,7 @@
     [UI_MENU_CONTACT_STRENGTH] = "Stärke der Kontaktschatten",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Wie dunkel die Kontaktschatten sind, in Prozent des eigentlichen Sonnenschattens.",
     [UI_MENU_AO] = "Umgebungsverdeckung",
-    [UI_MENU_AO_DESC] = "Dunkelt Falten, Ecken und den Boden unter Dingen ab, wo das Himmelslicht verdeckt ist (CORTAO, im Bildraum). Verstärkt die eigene Verdeckung des Spiels. Wirkt sofort.",
+    [UI_MENU_AO_DESC] = "Dunkelt Falten, Ecken und den Boden unter Dingen ab, wo Licht verdeckt ist (CORTAO, im Bildraum), für jedes Licht der Szene. Wirkt sofort.",
     [UI_MENU_AO_STRENGTH] = "Stärke der Umgebungsverdeckung",
     [UI_MENU_AO_STRENGTH_DESC] = "Wie dunkel die Umgebungsverdeckung ist, in Prozent.",
     [UI_MENU_SHADOW_RANGE] = "Reichweite der Schattenstufen",

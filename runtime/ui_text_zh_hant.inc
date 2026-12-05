@@ -100,7 +100,7 @@
     [UI_MENU_CONTACT_STRENGTH] = "接觸陰影強度",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "接觸陰影的深淺，以太陽本身陰影的百分比表示。",
     [UI_MENU_AO] = "環境光遮蔽",
-    [UI_MENU_AO_DESC] = "使皺褶、角落和物體下方被天光遮擋處變暗（CORTAO，螢幕空間）。加深遊戲本身的遮蔽。立即生效。",
+    [UI_MENU_AO_DESC] = "使皺褶、角落和物體下方光線被遮擋處變暗（CORTAO，螢幕空間）。作用於場景中的所有光源。立即生效。",
     [UI_MENU_AO_STRENGTH] = "環境光遮蔽強度",
     [UI_MENU_AO_STRENGTH_DESC] = "環境光遮蔽的深淺，以百分比表示。",
     [UI_MENU_SHADOW_RANGE] = "陰影級聯範圍",

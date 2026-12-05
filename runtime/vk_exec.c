@@ -837,6 +837,7 @@ void vk_exec_pass_begin(VkExec *ex) {
     resolve_rt(ex);
     results_point(ex);
     vk_contact_pass_begin(ex);
+    vk_cortao_pass_begin(ex);
     vk_dlaa_pass(ex);   // DLAA runs before the bloom chain's first pass (vk_dlaa.c)
     // Learned targets (VkTexImage.fb_learned) are attached in the feedback layout
     VkImage want[9];

@@ -348,7 +348,7 @@ static const CfgMeta metas[] = {
 #ifdef GAME_OOT   // vk_contact.c vk_contact_mask: on or off and the strength, both applied at once
     {"SHADOW_RANGE", "100", "50..400", RESTART}, {"CONTACT_SHADOWS", "0", "0|1", LIVE},
     {"CONTACT_STRENGTH", "70", "0..100", LIVE},
-    // vk_cortao.c vk_cortao_mask: CORTAO ambient occlusion on or off, its strength and radius, all applied at once
+    // vk_cortao.c: CORTAO ambient occlusion on or off, its strength and radius, all applied at once
     {"AO", "0", "0|1", LIVE}, {"AO_STRENGTH", "100", "0..100", LIVE}, {"AO_RADIUS", "100", "25..400", LIVE},
 #else
     {"SHADOW_RANGE", "100", "50..400", RESTART}, {"CONTACT_SHADOWS", "0", "0..100", RESTART},

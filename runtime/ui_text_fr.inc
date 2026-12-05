@@ -112,7 +112,7 @@
     [UI_MENU_CONTACT_STRENGTH] = "Intensité des ombres de contact",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "L'obscurité des ombres de contact, en pourcentage de l'ombre du soleil elle-même.",
     [UI_MENU_AO] = "Occlusion ambiante",
-    [UI_MENU_AO_DESC] = "Assombrit les plis, les coins et le sol sous les objets là où la lumière du ciel est bloquée (CORTAO, à l'écran). Renforce le terme du jeu. S'applique immédiatement.",
+    [UI_MENU_AO_DESC] = "Assombrit les plis, les coins et le sol sous les objets là où la lumière est bloquée (CORTAO, à l'écran), pour toutes les lumières de la scène. S'applique immédiatement.",
     [UI_MENU_AO_STRENGTH] = "Intensité de l'occlusion ambiante",
     [UI_MENU_AO_STRENGTH_DESC] = "L'obscurité de l'occlusion ambiante, en pourcentage.",
     [UI_MENU_SHADOW_RANGE] = "Portée des cascades d'ombres",

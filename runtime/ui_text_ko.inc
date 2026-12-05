@@ -105,7 +105,7 @@
     [UI_MENU_CONTACT_STRENGTH] = "접촉 그림자 강도",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "접촉 그림자의 진하기로, 태양 그림자에 대한 비율(%)입니다.",
     [UI_MENU_AO] = "앰비언트 오클루전",
-    [UI_MENU_AO_DESC] = "하늘빛이 가려지는 틈, 모서리, 물체 아래 바닥을 어둡게 합니다(CORTAO, 화면 공간). 게임 자체의 차폐를 강화합니다. 즉시 적용됩니다.",
+    [UI_MENU_AO_DESC] = "빛이 가려지는 틈, 모서리, 물체 아래 바닥을 어둡게 합니다(CORTAO, 화면 공간). 장면의 모든 빛에 적용됩니다. 즉시 적용됩니다.",
     [UI_MENU_AO_STRENGTH] = "앰비언트 오클루전 강도",
     [UI_MENU_AO_STRENGTH_DESC] = "앰비언트 오클루전의 진하기(%)입니다.",
     [UI_MENU_SHADOW_RANGE] = "그림자 캐스케이드 범위",

@@ -110,7 +110,7 @@
     [UI_MENU_CONTACT_STRENGTH] = "Intensità delle ombre di contatto",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Quanto sono scure le ombre di contatto, in percentuale dell'ombra del sole stessa.",
     [UI_MENU_AO] = "Occlusione ambientale",
-    [UI_MENU_AO_DESC] = "Scurisce pieghe, angoli e il terreno sotto gli oggetti dove la luce del cielo è bloccata (CORTAO, nello spazio schermo). Rafforza il termine del gioco. Si applica subito.",
+    [UI_MENU_AO_DESC] = "Scurisce pieghe, angoli e il terreno sotto gli oggetti dove la luce è bloccata (CORTAO, nello spazio schermo), per ogni luce della scena. Si applica subito.",
     [UI_MENU_AO_STRENGTH] = "Intensità dell'occlusione ambientale",
     [UI_MENU_AO_STRENGTH_DESC] = "Quanto è scura l'occlusione ambientale, in percentuale.",
     [UI_MENU_SHADOW_RANGE] = "Portata cascate ombre",

@@ -4840,7 +4840,7 @@ STORAGE usage.
   side by side; two runs into the same place differ in the camera, so the picture with and without it is compared live,
   with the toggle.
 
-## 2026-12-04: CORTAO ambient occlusion in the sun-shadow mask (`REKARINA_AO`, `REKARINA_AO_STRENGTH`, `REKARINA_AO_RADIUS`)
+## 2026-12-04: CORTAO ambient occlusion (`REKARINA_AO`, `REKARINA_AO_STRENGTH`, `REKARINA_AO_RADIUS`)
 
 CORTAO (https://github.com/theagentd/CORTAO, MIT, v1.0.3) is a screen-space ambient occlusion that gathers a few
 circular occluders per pixel from a mip chain of packed depth and normals and traces 16 rays over the hemisphere against
@@ -4848,12 +4848,11 @@ them; it reaches GTAO's quality with far fewer samples and its error swings both
 out. Its four shader headers are in `runtime/shaders/cortao/` unchanged; the glue, the passes' order and the use of the
 result are ours (`runtime/vk_cortao.c`).
 
-Where it goes. OoT draws forward: there is no ambient term to darken after the lighting. The sun-shadow mask's red is
-the game's own screen-space term (see "The dark frames after a layout change": `texture(slot 5).x` of the mask shader,
-the last of a chain of R8 1280x720 targets that two compute passes write and read), and when it read zero the scene's
-opaque things lost their light, so the lighting multiplies by it. Read back (`REKARINA_AO_DUMP`, below) it is the
-game's ambient occlusion: soft, blurred, dark in the creases and under the foliage. Ours goes there: after the
-sun's pass into the mask and the contact shadows (`vk_maskfilter_pass_end`), these compute passes at the mask's size:
+Where it goes. OoT draws forward: there is no ambient term to darken after the lighting. The first version put ours
+into the sun-shadow mask's red, the game's own half-size screen-space term, taken then for its ambient occlusion; the
+lighting shaders read the mask for the sun alone, though (2026-12-05, "Where the mask's red goes"), so ours now
+darkens the lit picture itself. After the sun's pass into the mask and the contact shadows (`vk_maskfilter_pass_end`),
+these compute passes at the mask's size:
 
 0. `cortao_normal.comp`: the D32F depth to the linear distance (1 / (d * scale + offset), solved from rows 10, 11 and
    14 of the projection and `nvn_depth_minus_w`) and a normal rebuilt from it (on each axis the neighbour nearer in
@@ -4873,18 +4872,20 @@ sun's pass into the mask and the contact shadows (`vk_maskfilter_pass_end`), the
 3. `cortao_filter.comp`: CORTAO's 13-tap depth- and normal-aware prefilter, its gathers offset in the coordinates (no
    shaderImageGatherExtended).
 4. `cortao_apply.comp`: the history reprojected by the camera (as the mask's own filter does), held within this
-   frame's 3x3 range, weight 0.9; then red = min(red, mix(1, ours, strength)). `REKARINA_AO_DEBUG=1` writes ours alone.
+   frame's 3x3 range, weight 0.9, into one of two R8 history images.
+5. `cortao_composite.comp`, at the first pass that draws over the lit picture (`vk_cortao_pass_begin`, below): the lit
+   picture times mix(1, ours, strength), the strength halved where the mask says the sun lights the pixel.
+   `REKARINA_AO_DEBUG=1` writes ours as the picture, in grey.
 
-The mask's own temporal filter then runs as before and passes red through. CORTAO's random seed moves every frame; the
+CORTAO's random seed moves every frame; the
 temporal average and the game's DLSS / DLAA take the rest of the noise. CORTAO's projection model is a scale and an
 off-centre term per axis, so the pass checks that the projection has no other terms (a frame that does is logged once
-and left to the game's term).
+and left as the game drew it).
 
 - Settings: the Screen tab's 3D rendering group shows a toggle under the contact shadows and, when on, the strength
   (10-100 %, default 100). `ao_radius` (25-400 cm, default 100) is in the ini only. All apply at once. Off by default.
-- `REKARINA_AO_DUMP=<n>` (a test tool): at the n-th frame the passes run, the mask's red before and after the apply
-  pass and our averaged term are read back and written 30 frames later as grey PNGs (`ao_red_before.png`,
-  `ao_red_after.png`, `ao_term.png`) into `REKARINA_SHOTS_DIR`.
+- `REKARINA_AO_DUMP=<n>` (a test tool): at the n-th frame the passes run, the mask's red and our averaged term are
+  read back and written 30 frames later as grey PNGs (`ao_mask_red.png`, `ao_term.png`) into `REKARINA_SHOTS_DIR`.
 - Checked in the game (2026-12-04, RTX 5070, 2560x1440 with DLSS Balanced, so the mask at 1494x840; the forest, the
   hero standing, `REKARINA_HDR=0` so `REKARINA_SHOTS` writes the frames): no fault, no lost device, the log's
   projection 1.2063 / 2.1445 with the jitter's off-centre terms, depth 1 / distance = 10 - 10 d (near plane 0.1,
@@ -4892,3 +4893,32 @@ and left to the game's term).
   folds of the moss, white on open ground, little noise left after the temporal average; the game's term is the same
   in kind at half the size and blurred. In the picture the change is a deeper, sharper shade in those places.
 - Still open: the GPU time of the passes; the occluder lookup table (CORTAO's faster main pass), not used yet.
+
+## 2026-12-05: Where the mask's red goes, and the AO composite
+
+Tracing the lit passes' fragment shaders in a frame dump (the forest, 1707x960 with DLSS): the mask is bound to every
+lit material, and its red and green go into the sun's light alone. The hero's shader takes the sun's shadow as
+max(1 - r, 1 - g) and the scenery's min(r, the sun's visibility from g); the sky's light (the probes and the
+environment cube) and the point lights never read the mask. So the game's red is a screen-space term that shades the
+sun's light only, not an ambient occlusion, and what the contact shadows and the first CORTAO version put into the mask
+reached the sun and nothing else: indoors, at night and under the trees, where the sun hardly lights anything, they
+did little.
+
+The frame's order (the forest): depth prepass; the game's half-size occlusion chain (R8, compute); the shadow maps;
+the light culling (compute); the sun-shadow mask (RGBA8 at the scene's size, with the scene depth); the skin layer
+(B10G11R11 at the scene's size, a lit pass with the depth copy, then one with the scene depth); the lit opaque passes,
+a dozen or so into the scene's B10G11R11 picture with a copy of the scene depth (they test for equality); then the fog,
+the see-through things and the effects into that picture with the scene depth itself, then the bloom chain.
+
+The composite (`vk_cortao_pass_begin`, called from `vk_exec_pass_begin` beside `vk_contact_pass_begin`): a lit pass is
+one into a B10G11R11 colour of the mask's size with a D32F depth that is not the scene depth; the scene's picture is
+the one whose run of lit passes was longest the frame before (the skin layer's run is one pass, and it is also drawn
+with the scene depth afterwards, which the first try took for the end of the lighting: the debug view stayed the
+game's picture). Once that picture has had its lit passes in a frame where the term was made, the first pass into it
+with the scene depth gets the composite recorded before it begins. The term multiplies everything lit there: the sky's
+light, the sun's (by half where the mask says the pixel is sunlit, the game's shadows already shaping it) and the point
+lights', on every opaque thing, the characters included. The fog is drawn over it afterwards, as before.
+
+- Checked in the game (2026-12-05, the forest, `REKARINA_HDR=0`, frame 3000): the debug view is the grey term over
+  the whole opaque picture, hero included, with the fog and the see-through things drawn over it; with the term
+  applied, the tunnel's inside and the ground along the arches' feet are darker than with it off.

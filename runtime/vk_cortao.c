@@ -5,11 +5,13 @@
 // search. Its shader headers are vendored unchanged in runtime/shaders/cortao/; the glue around them, the passes' order
 // and the use of the result are ours.
 //
-// Where the result goes: OoT draws forward, so there is no G-buffer and no ambient term to darken after the fact. What
-// it has is the sun-shadow mask (RGBA8 at the scene's size, vk_maskfilter.c) whose red channel is the game's own
-// screen-space term, computed at half the size by a chain of R8 compute passes and multiplied into the lighting: by all
-// signs its ambient occlusion (docs/oot-notes.md, "CORTAO ambient occlusion"). After the sun's pass into the mask (vk_maskfilter_pass_end, which
-// finds the mask, the scene depth and the camera), and after the contact shadows, these compute passes run:
+// Where the result goes: OoT draws forward, so there is no G-buffer and no ambient term to darken after the fact. Its
+// sun-shadow mask (RGBA8 at the scene's size, vk_maskfilter.c) carries in red a screen-space term of its own, made at
+// half the size by a chain of R8 compute passes, but the lighting shaders read the mask for the sun's light alone: the
+// sky's, the environment's and the point lights' never see it (docs/oot-notes.md, "Where the mask's red goes"). So the
+// term here darkens the lit picture itself, once the opaque lighting passes are done and before the fog and the
+// see-through things are drawn over it. After the sun's pass into the mask (vk_maskfilter_pass_end, which finds the
+// mask, the scene depth and the camera), and after the contact shadows, these compute passes run:
 //   0. runtime/shaders/cortao_normal.comp: a normal rebuilt from the scene depth, flat across each polygon, then
 //      cortao_normal_blur.comp across and down: smoothed within each surface as a model's smoothing groups would be,
 //      so a coarse curved surface does not come out in facets of different occlusion;
@@ -17,14 +19,15 @@
 //      into the eight mips of the packed buffer;
 //   2. cortao_main.comp: the occlusion of each pixel (R8);
 //   3. cortao_filter.comp: CORTAO's sparse depth- and normal-aware blur (R8);
-//   4. cortao_apply.comp: averaged over time by the camera's reprojection, as the mask's own filter does, then the mask's
-//      red takes the smaller of the game's term and ours (REKARINA_AO_DEBUG=1: ours alone).
-// The mask's own temporal filter then runs as before; it leaves red as it is.
+//   4. cortao_apply.comp: averaged over time by the camera's reprojection, as the mask's own filter does.
+// The mask is left as the game made it. Then, at the first pass that draws over the lit picture (vk_cortao_pass_begin):
+//   5. cortao_composite.comp: the lit picture times the term, by REKARINA_AO_STRENGTH, by half where the sun lights the
+//      pixel (REKARINA_AO_DEBUG=1: the picture is the term in grey).
 //
 // The camera is the scene context block's (rows 0-2 the view, rows 7-10 the projection: vk_dlaa.c ocam_vp). CORTAO's
 // projection model is a perspective with a scale and an off-centre term per axis (the jitter): rows 0 and 1 may carry
 // z, rows 2 and 3 z and w only, and row 3 is -z (up to a scale). A frame whose projection is not of that shape is left
-// to the game's term.
+// as the game drew it.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +41,7 @@
 #include "vk_exec.h"
 #include "vk_rec.h"
 #include "cortao_apply_spv.h"
+#include "cortao_composite_spv.h"
 #include "cortao_filter_spv.h"
 #include "cortao_main_spv.h"
 #include "cortao_normal_blur_spv.h"
@@ -48,6 +52,8 @@
 
 #define AO_MIPS 8           // the packed buffer's mips (the prepass writes up to eight; CORTAO samples them all)
 #define AO_HIST_WEIGHT 0.9f // the history's weight in the temporal average (CORTAO's noise moves every frame)
+#define AO_SUNLIT_KEEP 0.5f // the share of the occlusion a fully sunlit pixel is spared (its light is mostly the sun's,
+                            // which the game's own shadows already shape)
 // CORTAO's tuning (CORTAOParameters.h CORTAOConfigurationParameters), its defaults
 #define AO_MAX_SCREEN_RADIUS 0.2f   // the sampling circle's largest radius, a share of the screen's height
 #define AO_MIP_BIAS -4.0f
@@ -62,7 +68,7 @@
 #define AO_SLOPE_DEG 35.0f
 #define AO_NORMAL_STEP_DIV 280u
 
-enum { P_NORMAL, P_NBLUR, P_PREPASS, P_MAIN, P_FILTER, P_APPLY, P_COUNT };
+enum { P_NORMAL, P_NBLUR, P_PREPASS, P_MAIN, P_FILTER, P_APPLY, P_COMPOSITE, P_COUNT };
 
 typedef struct {   // cortao/CORTAOPrepass.h CORTAOPrepassParameters, then the glue's own
     uint32_t packed_resolution;
@@ -92,6 +98,7 @@ typedef struct {   // cortao/CORTAOFilterPass.h CORTAOFilterPassParameters
 } FilterPush;
 
 typedef struct { float m[16], p[4], opt[4]; } ApplyPush;   // cortao_apply.comp
+typedef struct { float p[4], q[4]; } CompositePush;          // cortao_composite.comp
 typedef struct { float unproject[4], lin[4], size[4]; } NormalPush;   // cortao_normal.comp
 typedef struct { float unproject[4], size[4], crease[4]; } BlurPush;   // cortao_normal_blur.comp
 
@@ -115,8 +122,19 @@ static struct {
     int prev_ok;
     uint32_t seed;
     uint64_t ran;
-    int told_proj, told_usage, told_images;
-    // REKARINA_AO_DUMP=<n>: the n-th frame's mask red before and after, and our averaged term, read back as PNGs
+    int told_proj, told_images;
+    // this frame's term for the composite (vk_cortao_pass_begin): the present it was made for, the history image that
+    // holds it, the scene depth and the mask it was made with, and the lit picture once its passes were seen
+    uint64_t made_frame, lit_frame, done_frame, seen_frame;
+    int made;
+    const VkTexImage *zimg;
+    VkExecTarget mask_t, lit_t;
+    // the lit pictures' runs of lit passes this frame (run_*), the longest so far (best_*: the later one on a tie) and
+    // last frame's longest: the scene's picture, which the composite darkens
+    const VkTexImage *run_img, *best_img, *scene_img;
+    int run_n, best_n;
+    int told_scene, told_composite;
+    // REKARINA_AO_DUMP=<n>: the n-th frame's mask red and our averaged term, read back as PNGs
     uint64_t dump_at;
     VkBuffer dump_buf;
     VmaAllocation dump_mem;
@@ -134,7 +152,7 @@ void vk_cortao_settings(void) {
     int on = cfg_bool("REKARINA_AO"), s = cfg_int("REKARINA_AO_STRENGTH"), r = cfg_int("REKARINA_AO_RADIUS");
     s = s < 0 ? 0 : s > 100 ? 100 : s;
     r = r < 25 ? 25 : r > 400 ? 400 : r;
-    const char *e = cfg_get("REKARINA_AO_DEBUG");   // 1: the mask's red is our term alone
+    const char *e = cfg_get("REKARINA_AO_DEBUG");   // 1: the lit picture is our term in grey
     int debug = e && *e && strcmp(e, "0");
     on = on && (s > 0 || debug);
     if (on != A.on || debug != A.debug)
@@ -147,10 +165,10 @@ void vk_cortao_settings(void) {
     __atomic_store_n(&A.on, on, __ATOMIC_RELAXED);
 }
 
-// ---- REKARINA_AO_DUMP=<n> (a test tool): at the n-th frame the passes run, the mask is copied out before and after
-// the apply pass and the averaged term with it; 30 frames later, when the GPU is long past them, the three are written
-// as grey PNGs into REKARINA_SHOTS_DIR (else the working folder): ao_red_before.png (the game's term), ao_term.png
-// (ours) and ao_red_after.png (what the lighting reads).
+// ---- REKARINA_AO_DUMP=<n> (a test tool): at the n-th frame the passes run, the mask's red (the game's own half-size
+// occlusion, which its lighting gives the sun alone) and our averaged term are copied out; 30 frames later, when the GPU
+// is long past them, they are written as grey PNGs into REKARINA_SHOTS_DIR (else the working folder): ao_mask_red.png
+// and ao_term.png.
 static void dump_copy(VkCommandBuffer cb, VkImage img, uint32_t level, uint32_t layer, VkDeviceSize off) {
     VkBufferImageCopy r = {.bufferOffset = off, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1},
                            .imageExtent = {A.dump_w, A.dump_h, 1}};
@@ -159,7 +177,7 @@ static void dump_copy(VkCommandBuffer cb, VkImage img, uint32_t level, uint32_t 
 
 static int dump_begin(uint32_t w, uint32_t h) {
     const VkCtx *c = vk_ctx();
-    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = (VkDeviceSize)w * h * 12,
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = (VkDeviceSize)w * h * 8,
                              .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO,
                                   .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
@@ -180,11 +198,11 @@ static void dump_write(void) {
     uint8_t *out = malloc(n * 4);
     const VkCtx *c = vk_ctx();
     vmaInvalidateAllocation(c->vma, A.dump_mem, 0, VK_WHOLE_SIZE);
-    static const char *const names[3] = {"ao_red_before", "ao_red_after", "ao_term"};
-    for (int k = 0; out && k < 3; k++) {
+    static const char *const names[2] = {"ao_mask_red", "ao_term"};
+    for (int k = 0; out && k < 2; k++) {
         const uint8_t *src = A.dump_ptr + (size_t)k * n * 4;
         for (size_t i = 0; i < n; i++) {
-            uint8_t v = k < 2 ? src[i * 4]
+            uint8_t v = k < 1 ? src[i * 4]
                         : A.ao_format == VK_FORMAT_R8_UNORM ? src[i]
                         : (uint8_t)fminf(fmaxf(((const float *)src)[i] * 255.0f + 0.5f, 0.0f), 255.0f);
             out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = v, out[i * 4 + 3] = 255;
@@ -253,14 +271,16 @@ static int pipelines(void) {
     static const VkDescriptorSetLayoutBinding filt[] = {BIND(0, COMBINED_IMAGE_SAMPLER, 1),
                                                         BIND(1, COMBINED_IMAGE_SAMPLER, 1), BIND(2, STORAGE_IMAGE, 1)};
     static const VkDescriptorSetLayoutBinding app[] = {BIND(0, COMBINED_IMAGE_SAMPLER, 1), BIND(1, COMBINED_IMAGE_SAMPLER, 1),
-                                                       BIND(2, COMBINED_IMAGE_SAMPLER, 1), BIND(3, STORAGE_IMAGE, 1),
-                                                       BIND(4, STORAGE_IMAGE, 1)};
+                                                       BIND(2, COMBINED_IMAGE_SAMPLER, 1), BIND(3, STORAGE_IMAGE, 1)};
+    static const VkDescriptorSetLayoutBinding comp[] = {BIND(0, COMBINED_IMAGE_SAMPLER, 1),
+                                                        BIND(1, COMBINED_IMAGE_SAMPLER, 1), BIND(2, STORAGE_IMAGE, 1)};
     if (!make_pass(P_NORMAL, one_in, 2, sizeof(NormalPush), cortao_normal_spv, sizeof cortao_normal_spv) ||
         !make_pass(P_NBLUR, one_in, 2, sizeof(BlurPush), cortao_normal_blur_spv, sizeof cortao_normal_blur_spv) ||
         !make_pass(P_PREPASS, pre, 3, sizeof(PrepassPush), cortao_prepass_spv, sizeof cortao_prepass_spv) ||
         !make_pass(P_MAIN, mainb, 3, sizeof(MainPush), cortao_main_spv, sizeof cortao_main_spv) ||
         !make_pass(P_FILTER, filt, 3, sizeof(FilterPush), cortao_filter_spv, sizeof cortao_filter_spv) ||
-        !make_pass(P_APPLY, app, 5, sizeof(ApplyPush), cortao_apply_spv, sizeof cortao_apply_spv))
+        !make_pass(P_APPLY, app, 4, sizeof(ApplyPush), cortao_apply_spv, sizeof cortao_apply_spv) ||
+        !make_pass(P_COMPOSITE, comp, 3, sizeof(CompositePush), cortao_composite_spv, sizeof cortao_composite_spv))
         goto fail;
     VkFormatProperties fp;
     vkGetPhysicalDeviceFormatProperties(c->phys, VK_FORMAT_R8_UNORM, &fp);
@@ -411,10 +431,6 @@ void vk_cortao_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *de
         A.prev_ok = 0;
         return;
     }
-    if (!(mask->img->usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
-        if (!A.told_usage++) rt_log("vk: CORTAO ambient occlusion skipped: the shadow mask is not a storage image");
-        return;
-    }
     // The projection, rows 7-10 (row-major, column vectors, the camera down -z), scaled so that row 3 is (0, 0, -1, 0).
     const float *P = rows + 28;
     float s = -P[14];
@@ -433,11 +449,9 @@ void vk_cortao_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *de
         A.prev_ok = 0;
         return;
     }
-    VkImageView mv = vk_exec_target_view(mask->img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
-                                         VK_IMAGE_ASPECT_COLOR_BIT, mask->level, mask->base_layer, 1, 0);
     VkImageView zv = vk_exec_target_view(depth->img, depth->format, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_DEPTH_BIT,
                                          depth->level, depth->base_layer, 1, 0);
-    if (!mv || !zv) return;
+    if (!zv) return;
     const uint32_t w = mask->width, h = mask->height;
     const float projX = P[0] / s, offX = P[2] / s, projY = P[5] / s, offY = P[6] / s;
     // The stored depth d to clip depth n = a d + b, then to the inverse of the view distance: n w = P10 z + P11 with
@@ -468,7 +482,7 @@ void vk_cortao_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *de
     float m[16];
     int have = reprojection(rows, m);
     ApplyPush ap = {{0}, {(float)w, (float)h, AO_HIST_WEIGHT, have && A.hist_ok ? 1.0f : 0.0f},
-                    {(float)A.strength / 100.0f, A.debug ? 1.0f : 0.0f, sky, minus_w ? 1.0f : 0.0f}};
+                    {0, 0, sky, minus_w ? 1.0f : 0.0f}};
     if (have) memcpy(ap.m, m, sizeof m);
     if (!A.ran)
         rt_log("vk: CORTAO ambient occlusion on a %ux%u mask: projection %.4f %.4f, off-centre %.5f %.5f, depth to "
@@ -532,18 +546,15 @@ void vk_cortao_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *de
     VkDescriptorImageInfo aof_r = {A.near_clamp, A.aof_view, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo hi = {A.lin_clamp, A.hist_view[hp], VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo ho = {VK_NULL_HANDLE, A.hist_view[o], VK_IMAGE_LAYOUT_GENERAL};
-    VkDescriptorImageInfo mo = {VK_NULL_HANDLE, mv, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w4[5] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &aof_r), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &hi),
-                                  WRITE(2, COMBINED_IMAGE_SAMPLER, 1, &zi), WRITE(3, STORAGE_IMAGE, 1, &ho),
-                                  WRITE(4, STORAGE_IMAGE, 1, &mo)};
-    int dump = A.dump_at && A.ran + 1 == A.dump_at && !A.dump_buf && dump_begin(w, h);
-    if (dump) dump_copy(cb, mask->image, mask->level, mask->base_layer, 0), barrier_all(cb);
-    push(cb, P_APPLY, 5, w4, &ap, sizeof ap);
+    VkWriteDescriptorSet w4[4] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &aof_r), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &hi),
+                                  WRITE(2, COMBINED_IMAGE_SAMPLER, 1, &zi), WRITE(3, STORAGE_IMAGE, 1, &ho)};
+    push(cb, P_APPLY, 4, w4, &ap, sizeof ap);
     vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
-    barrier_all(cb);   // the mask's filter and the lighting read the lowered mask
+    barrier_all(cb);   // the composite reads the term
+    int dump = A.dump_at && A.ran + 1 == A.dump_at && !A.dump_buf && dump_begin(w, h);
     if (dump) {
-        dump_copy(cb, mask->image, mask->level, mask->base_layer, (VkDeviceSize)w * h * 4);
-        dump_copy(cb, A.hist[o], 0, 0, (VkDeviceSize)w * h * 8);
+        dump_copy(cb, mask->image, mask->level, mask->base_layer, 0);
+        dump_copy(cb, A.hist[o], 0, 0, (VkDeviceSize)w * h * 4);
         barrier_all(cb);
     }
     if (A.dump_buf && A.ran + 1 == A.dump_at + 30) dump_write();
@@ -551,7 +562,90 @@ void vk_cortao_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *de
     ex->recorded += 34;
     vk_exec_draw_new_cb();   // the game's bound compute pipeline and descriptors were replaced: bind them again
     A.cur = hp, A.hist_ok = 1;
+    A.made = o, A.made_frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1;
+    A.zimg = depth->img, A.mask_t = *mask;
     if (++A.ran % 6000 == 0) rt_log("vk: CORTAO ambient occlusion ran %llu frames", (unsigned long long)A.ran);
+}
+
+// ---- The composite: this frame's averaged term darkens the lit picture once the game's opaque lighting is done.
+// The lit passes draw into a B10G11R11 colour of the mask's size with a D32F depth that is not the scene depth (a copy
+// they test for equality against); the first later pass into that colour with the scene depth (the fog and the
+// see-through things) starts the composite, before it begins. A pass of the same colour and scene depth also runs
+// before the lit passes; it is ignored, since no lit pass has been seen yet that frame. The characters' skin layer is
+// lit the same way, in a pass or two of its own before the scene's; the scene's picture is the one with the longest run
+// of lit passes, taken from the frame before.
+static int lit_pass(const VkExec *ex, const VkExecTarget **scene) {
+    *scene = NULL;
+    if (ex->pass_noatt || ex->depth.format != VK_FORMAT_D32_SFLOAT || !ex->depth.img || ex->depth.img == A.zimg) return 0;
+    for (uint32_t i = 0; i < ex->pass_ncolor && i < 8; i++) {
+        const VkExecTarget *t = &ex->color[i];
+        if (t->img && !t->level && !t->is3d && !t->blocks && t->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 &&
+            t->width == A.mask_t.width && t->height == A.mask_t.height) {
+            *scene = t;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int after_lit(const VkExec *ex) {
+    if (ex->pass_noatt || ex->depth.img != A.zimg) return 0;
+    for (uint32_t i = 0; i < ex->pass_ncolor && i < 8; i++)
+        if (ex->color[i].img == A.lit_t.img && ex->color[i].level == A.lit_t.level &&
+            ex->color[i].base_layer == A.lit_t.base_layer)
+            return 1;
+    return 0;
+}
+
+static void composite(VkExec *ex) {
+    const VkExecTarget *t = &A.lit_t, *mk = &A.mask_t;
+    if (!(t->img->usage & VK_IMAGE_USAGE_STORAGE_BIT) || !vk_ctx()->has_extended_storage_formats) {
+        if (!A.told_scene++) rt_log("vk: CORTAO ambient occlusion has no composite: the lit picture is not storable");
+        return;
+    }
+    VkImageView sv = vk_exec_target_view(t->img, VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_IMAGE_VIEW_TYPE_2D,
+                                         VK_IMAGE_ASPECT_COLOR_BIT, t->level, t->base_layer, 1, 0);
+    VkImageView mv = vk_exec_target_view(mk->img, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D,
+                                         VK_IMAGE_ASPECT_COLOR_BIT, mk->level, mk->base_layer, 1, 0);
+    if (!sv || !mv) return;
+    const uint32_t w = t->width, h = t->height;
+    VkCommandBuffer cb = ex->cb;
+    barrier_all(cb);   // the lit passes' writes
+    VkDescriptorImageInfo ai = {A.near_clamp, A.hist_view[A.made], VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo mi = {A.near_clamp, mv, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo si = {VK_NULL_HANDLE, sv, VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet wr[3] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &ai), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &mi),
+                                  WRITE(2, STORAGE_IMAGE, 1, &si)};
+    CompositePush cp = {{(float)w, (float)h, (float)A.strength / 100.0f, A.debug ? 1.0f : 0.0f},
+                        {AO_SUNLIT_KEEP, 0, 0, 0}};
+    push(cb, P_COMPOSITE, 3, wr, &cp, sizeof cp);
+    vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
+    barrier_all(cb);   // the pass that follows draws over the darkened picture
+    ex->recorded += 6;
+    vk_exec_draw_new_cb();   // the game's bound compute pipeline and descriptors were replaced: bind them again
+    if (!A.told_composite++) rt_log("vk: CORTAO ambient occlusion composited into a %ux%u lit picture", w, h);
+}
+
+// vk_exec.c vk_exec_pass_begin, the replay thread: a pass about to begin, its targets resolved, no pass open.
+void vk_cortao_pass_begin(VkExec *ex) {
+    if (!A.on || vk_exec_ac_value || ex->in_pass) return;
+    uint64_t f = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1;
+    if (A.made_frame != f) return;
+    if (A.seen_frame != f) {
+        A.scene_img = A.seen_frame + 1 == f ? A.best_img : NULL;
+        A.seen_frame = f, A.run_img = A.best_img = NULL, A.run_n = A.best_n = 0;
+    }
+    const VkExecTarget *scene;
+    if (lit_pass(ex, &scene)) {
+        A.run_n = scene->img == A.run_img ? A.run_n + 1 : 1, A.run_img = scene->img;
+        if (A.run_n >= A.best_n) A.best_img = A.run_img, A.best_n = A.run_n;
+        if (scene->img == A.scene_img) A.lit_t = *scene, A.lit_frame = f;
+        return;
+    }
+    if (A.done_frame == f) return;
+    if (A.lit_frame != f || !after_lit(ex)) return;
+    A.done_frame = f;
+    composite(ex);
 }
 
 void vk_cortao_release(void) {
@@ -571,11 +665,12 @@ void vk_cortao_release(void) {
         if (*sm[i]) vkDestroySampler(c->device, *sm[i], NULL), *sm[i] = VK_NULL_HANDLE;
     A.ready = 0, A.prev_ok = 0;
 }
-#else   // TotK: its mask has no occlusion term to take ours
+#else   // TotK: not wired to its frame
 int vk_cortao_on(void) { return 0; }
 void vk_cortao_settings(void) {}
 void vk_cortao_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *depth, const float *rows) {
     (void)ex, (void)mask, (void)depth, (void)rows;
 }
+void vk_cortao_pass_begin(VkExec *ex) { (void)ex; }
 void vk_cortao_release(void) {}
 #endif

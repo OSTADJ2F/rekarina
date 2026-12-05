@@ -111,7 +111,7 @@
     [UI_MENU_CONTACT_STRENGTH] = "Sterkte van contactschaduwen",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Hoe donker de contactschaduwen zijn, in procent van de zonneschaduw zelf.",
     [UI_MENU_AO] = "Omgevingsocclusie",
-    [UI_MENU_AO_DESC] = "Maakt plooien, hoeken en de grond onder dingen donkerder waar het licht van de hemel wordt geblokkeerd (CORTAO, in beeldruimte). Versterkt de eigen term van het spel. Werkt meteen.",
+    [UI_MENU_AO_DESC] = "Maakt plooien, hoeken en de grond onder dingen donkerder waar licht wordt geblokkeerd (CORTAO, in beeldruimte), voor elk licht in de scène. Werkt meteen.",
     [UI_MENU_AO_STRENGTH] = "Sterkte van de omgevingsocclusie",
     [UI_MENU_AO_STRENGTH_DESC] = "Hoe donker de omgevingsocclusie is, in procent.",
     [UI_MENU_SHADOW_RANGE] = "Bereik schaduwcascades",

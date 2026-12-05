@@ -110,7 +110,7 @@
     [UI_MENU_CONTACT_STRENGTH] = "Intensidade das sombras de contacto",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Quão escuras são as sombras de contacto, em percentagem da própria sombra do sol.",
     [UI_MENU_AO] = "Oclusão ambiente",
-    [UI_MENU_AO_DESC] = "Escurece dobras, cantos e o chão sob objetos onde a luz do céu é bloqueada (CORTAO, no ecrã). Reforça o termo do próprio jogo. Aplica-se de imediato.",
+    [UI_MENU_AO_DESC] = "Escurece dobras, cantos e o chão sob objetos onde a luz é bloqueada (CORTAO, no ecrã), para todas as luzes da cena. Aplica-se de imediato.",
     [UI_MENU_AO_STRENGTH] = "Intensidade da oclusão ambiente",
     [UI_MENU_AO_STRENGTH_DESC] = "Quão escura é a oclusão ambiente, em percentagem.",
     [UI_MENU_SHADOW_RANGE] = "Alcance das cascatas de sombras",

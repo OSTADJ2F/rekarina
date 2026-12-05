@@ -104,7 +104,7 @@
     [UI_MENU_CONTACT_STRENGTH] = "コンタクトシャドウの強さ",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "コンタクトシャドウの濃さです。太陽の影に対する割合で指定します。",
     [UI_MENU_AO] = "アンビエントオクルージョン",
-    [UI_MENU_AO_DESC] = "空からの光が遮られる溝、隅、物の下の地面を暗くします（CORTAO、スクリーンスペース）。ゲーム自身の遮蔽を強めます。すぐに反映されます。",
+    [UI_MENU_AO_DESC] = "光が遮られる溝、隅、物の下の地面を暗くします（CORTAO、スクリーンスペース）。シーンのすべての光に効きます。すぐに反映されます。",
     [UI_MENU_AO_STRENGTH] = "アンビエントオクルージョンの強さ",
     [UI_MENU_AO_STRENGTH_DESC] = "アンビエントオクルージョンの濃さを割合で指定します。",
     [UI_MENU_SHADOW_RANGE] = "影カスケードの範囲",
