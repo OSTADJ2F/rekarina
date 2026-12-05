@@ -1317,9 +1317,16 @@ static void tab_screen(float scale, const MenuTarget *target) {
             if (cfg_bool("REKARINA_CONTACT_SHADOWS"))
                 opt_slider("REKARINA_CONTACT_STRENGTH", UI_MENU_CONTACT_STRENGTH, 10, 100, UI_MENU_CONTACT_STRENGTH_DESC, 10,
                            "%.0f %%");
-            opt_toggle("REKARINA_AO", UI_MENU_AO, UI_MENU_AO_DESC);   // vk_cortao.c, onto the lit picture
-            if (cfg_bool("REKARINA_AO"))
+            opt_toggle("REKARINA_AO", UI_MENU_AO, UI_MENU_AO_DESC);   // vk_ssfx.c, onto the lit picture
+            if (cfg_bool("REKARINA_AO")) {
+                // one method or the other, never both (vk_ssfx.c vk_ssfx_mask)
+                static const UiTextId ao_methods[] = {UI_MENU_AO_METHOD_CORTAO, UI_MENU_AO_METHOD_VBGI};
+                opt_choice("REKARINA_AO_METHOD", UI_MENU_AO_METHOD, ao_methods, 2, UI_MENU_AO_METHOD_DESC);
                 opt_slider("REKARINA_AO_STRENGTH", UI_MENU_AO_STRENGTH, 10, 100, UI_MENU_AO_STRENGTH_DESC, 10, "%.0f %%");
+                if (!strcmp(cfg_value("REKARINA_AO_METHOD"), "vbgi"))
+                    opt_slider("REKARINA_GI_STRENGTH", UI_MENU_GI_STRENGTH, 0, 200, UI_MENU_GI_STRENGTH_DESC, 10,
+                               "%.0f %%");
+            }
         }
         if (rt_patch_set("fov") >= 0) opt_slider("REKARINA_FOV", UI_MENU_FOV, 70, 140, UI_MENU_FOV_DESC_OOT, 5, "%.0f %%");
 #endif

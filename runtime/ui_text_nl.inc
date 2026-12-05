@@ -111,9 +111,15 @@
     [UI_MENU_CONTACT_STRENGTH] = "Sterkte van contactschaduwen",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Hoe donker de contactschaduwen zijn, in procent van de zonneschaduw zelf.",
     [UI_MENU_AO] = "Omgevingsocclusie",
-    [UI_MENU_AO_DESC] = "Maakt plooien, hoeken en de grond onder dingen donkerder waar licht wordt geblokkeerd (CORTAO, in beeldruimte), voor elk licht in de scène. Werkt meteen.",
+    [UI_MENU_AO_DESC] = "Maakt plooien, hoeken en de grond onder dingen donkerder waar licht wordt geblokkeerd (in beeldruimte), voor elk licht in de scène. Werkt meteen.",
     [UI_MENU_AO_STRENGTH] = "Sterkte van de omgevingsocclusie",
     [UI_MENU_AO_STRENGTH_DESC] = "Hoe donker de omgevingsocclusie is, in procent.",
+    [UI_MENU_AO_METHOD] = "Methode voor omgevingsocclusie",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO maakt alleen donkerder. Zichtbaarheidsbitmasker voegt ook licht toe dat van nabije oppervlakken terugkaatst, maar kost meer. Werkt meteen.",
+    [UI_MENU_AO_METHOD_VBGI] = "Zichtbaarheidsbitmasker (met teruggekaatst licht)",
+    [UI_MENU_GI_STRENGTH] = "Sterkte van teruggekaatst licht",
+    [UI_MENU_GI_STRENGTH_DESC] = "Hoeveel kleur verlichte oppervlakken in de buurt op hun omgeving werpen, in procent. De kleur van een oppervlak wordt uit het beeld geschat, dus zeer donkere of zeer lichte oppervlakken kunnen te veel of te weinig krijgen.",
+    [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
     [UI_MENU_SHADOW_RANGE] = "Bereik schaduwcascades",
     [UI_MENU_SHADOW_RANGE_DESC] = "Schuift de afstanden waarop schaduwen zachter worden (20, 40, 80 en 160 m in het spel) "
                                   "verder weg. Verdeelt de shadow map over meer grond: verhoog daarbij de "

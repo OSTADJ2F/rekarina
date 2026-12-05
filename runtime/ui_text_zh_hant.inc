@@ -100,9 +100,15 @@
     [UI_MENU_CONTACT_STRENGTH] = "接觸陰影強度",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "接觸陰影的深淺，以太陽本身陰影的百分比表示。",
     [UI_MENU_AO] = "環境光遮蔽",
-    [UI_MENU_AO_DESC] = "使皺褶、角落和物體下方光線被遮擋處變暗（CORTAO，螢幕空間）。作用於場景中的所有光源。立即生效。",
+    [UI_MENU_AO_DESC] = "使皺褶、角落和物體下方光線被遮擋處變暗（螢幕空間）。作用於場景中的所有光源。立即生效。",
     [UI_MENU_AO_STRENGTH] = "環境光遮蔽強度",
     [UI_MENU_AO_STRENGTH_DESC] = "環境光遮蔽的深淺，以百分比表示。",
+    [UI_MENU_AO_METHOD] = "環境光遮蔽方式",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO 只會變暗。可見性位元遮罩還會加入附近表面反射的光，開銷更大。立即生效。",
+    [UI_MENU_AO_METHOD_VBGI] = "可見性位元遮罩（含反射光）",
+    [UI_MENU_GI_STRENGTH] = "反射光強度",
+    [UI_MENU_GI_STRENGTH_DESC] = "附近受光表面向周圍投射多少顏色，以百分比表示。表面顏色由畫面推測，因此很暗或很亮的表面可能過多或過少。",
+    [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
     [UI_MENU_SHADOW_RANGE] = "陰影級聯範圍",
     [UI_MENU_SHADOW_RANGE_DESC] = "將陰影逐級變柔和的距離（遊戲原本為 20、40、80 與 160 公尺）往遠處推。"
                                   "陰影貼圖會涵蓋更大的地面：請一併調高「陰影解析度」。"

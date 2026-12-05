@@ -110,9 +110,15 @@
     [UI_MENU_CONTACT_STRENGTH] = "Intensità delle ombre di contatto",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Quanto sono scure le ombre di contatto, in percentuale dell'ombra del sole stessa.",
     [UI_MENU_AO] = "Occlusione ambientale",
-    [UI_MENU_AO_DESC] = "Scurisce pieghe, angoli e il terreno sotto gli oggetti dove la luce è bloccata (CORTAO, nello spazio schermo), per ogni luce della scena. Si applica subito.",
+    [UI_MENU_AO_DESC] = "Scurisce pieghe, angoli e il terreno sotto gli oggetti dove la luce è bloccata (nello spazio schermo), per ogni luce della scena. Si applica subito.",
     [UI_MENU_AO_STRENGTH] = "Intensità dell'occlusione ambientale",
     [UI_MENU_AO_STRENGTH_DESC] = "Quanto è scura l'occlusione ambientale, in percentuale.",
+    [UI_MENU_AO_METHOD] = "Metodo di occlusione ambientale",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO scurisce soltanto. La maschera di visibilità aggiunge anche la luce riflessa dalle superfici vicine, a un costo maggiore. Si applica subito.",
+    [UI_MENU_AO_METHOD_VBGI] = "Maschera di visibilità (con luce riflessa)",
+    [UI_MENU_GI_STRENGTH] = "Intensità della luce riflessa",
+    [UI_MENU_GI_STRENGTH_DESC] = "Quanto colore le superfici illuminate vicine proiettano attorno, in percentuale. Il colore della superficie è stimato dall'immagine, quindi superfici molto scure o molto chiare possono riceverne troppo o troppo poco.",
+    [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
     [UI_MENU_SHADOW_RANGE] = "Portata cascate ombre",
     [UI_MENU_SHADOW_RANGE_DESC] = "Sposta più lontano le soglie a cui le ombre diventano più morbide (i 20, 40, 80 e 160 m "
                                   "del gioco). Distribuisce la mappa delle ombre su più terreno: aumenta insieme anche "

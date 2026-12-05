@@ -105,9 +105,15 @@
     [UI_MENU_CONTACT_STRENGTH] = "접촉 그림자 강도",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "접촉 그림자의 진하기로, 태양 그림자에 대한 비율(%)입니다.",
     [UI_MENU_AO] = "앰비언트 오클루전",
-    [UI_MENU_AO_DESC] = "빛이 가려지는 틈, 모서리, 물체 아래 바닥을 어둡게 합니다(CORTAO, 화면 공간). 장면의 모든 빛에 적용됩니다. 즉시 적용됩니다.",
+    [UI_MENU_AO_DESC] = "빛이 가려지는 틈, 모서리, 물체 아래 바닥을 어둡게 합니다(화면 공간). 장면의 모든 빛에 적용됩니다. 즉시 적용됩니다.",
     [UI_MENU_AO_STRENGTH] = "앰비언트 오클루전 강도",
     [UI_MENU_AO_STRENGTH_DESC] = "앰비언트 오클루전의 진하기(%)입니다.",
+    [UI_MENU_AO_METHOD] = "앰비언트 오클루전 방식",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO는 어둡게만 합니다. 가시성 비트마스크는 주변 표면에서 반사된 빛도 더하지만 부하가 더 큽니다. 즉시 적용됩니다.",
+    [UI_MENU_AO_METHOD_VBGI] = "가시성 비트마스크(반사광 포함)",
+    [UI_MENU_GI_STRENGTH] = "반사광 세기",
+    [UI_MENU_GI_STRENGTH_DESC] = "빛을 받은 주변 표면이 주위에 비추는 색의 양(%)입니다. 표면 색은 화면에서 추정하므로 아주 어둡거나 밝은 표면은 너무 많거나 적게 받을 수 있습니다.",
+    [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
     [UI_MENU_SHADOW_RANGE] = "그림자 캐스케이드 범위",
     [UI_MENU_SHADOW_RANGE_DESC] = "그림자가 부드러워지는 단계(게임 기본 20, 40, 80, 160 m)를 더 멀리 옮깁니다. 그림자 "
                                   "맵이 더 넓은 지면에 펼쳐지므로 그림자 해상도도 함께 높이세요. 다음 실행부터 "

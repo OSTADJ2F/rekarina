@@ -111,9 +111,15 @@
     [UI_MENU_CONTACT_STRENGTH] = "Stärke der Kontaktschatten",
     [UI_MENU_CONTACT_STRENGTH_DESC] = "Wie dunkel die Kontaktschatten sind, in Prozent des eigentlichen Sonnenschattens.",
     [UI_MENU_AO] = "Umgebungsverdeckung",
-    [UI_MENU_AO_DESC] = "Dunkelt Falten, Ecken und den Boden unter Dingen ab, wo Licht verdeckt ist (CORTAO, im Bildraum), für jedes Licht der Szene. Wirkt sofort.",
+    [UI_MENU_AO_DESC] = "Dunkelt Falten, Ecken und den Boden unter Dingen ab, wo Licht verdeckt ist (im Bildraum), für jedes Licht der Szene. Wirkt sofort.",
     [UI_MENU_AO_STRENGTH] = "Stärke der Umgebungsverdeckung",
     [UI_MENU_AO_STRENGTH_DESC] = "Wie dunkel die Umgebungsverdeckung ist, in Prozent.",
+    [UI_MENU_AO_METHOD] = "Methode der Umgebungsverdeckung",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO dunkelt nur ab. Sichtbarkeits-Bitmaske fügt zusätzlich Licht hinzu, das von nahen Flächen zurückgeworfen wird, kostet aber mehr. Wirkt sofort.",
+    [UI_MENU_AO_METHOD_VBGI] = "Sichtbarkeits-Bitmaske (mit indirektem Licht)",
+    [UI_MENU_GI_STRENGTH] = "Stärke des indirekten Lichts",
+    [UI_MENU_GI_STRENGTH_DESC] = "Wie viel Farbe beleuchtete Flächen auf ihre Umgebung werfen, in Prozent. Die Flächenfarbe wird aus dem Bild geschätzt, daher können sehr dunkle oder sehr helle Flächen zu viel oder zu wenig bekommen.",
+    [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
     [UI_MENU_SHADOW_RANGE] = "Reichweite der Schattenstufen",
     [UI_MENU_SHADOW_RANGE_DESC] = "Schiebt die Stufen, an denen Schatten weicher werden (im Spiel 20, 40, 80 und 160 m), "
                                   "weiter weg. Verteilt die Shadow Map auf mehr Boden: Erhöhe dazu die Schattenauflösung. "
