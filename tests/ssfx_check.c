@@ -44,6 +44,13 @@ static SsfxSettings resolve(int on, const char *m, int s, int r, int gi, int dbg
     return o;
 }
 
+static SsfxSettings resolve_b(int on, const char *m, int s, int r, int gi, int dbg, const char *bounce) {
+    SsfxCfgIn in = {on, m, s, r, gi, dbg, bounce};
+    SsfxSettings o;
+    ssfx_resolve(&in, &o);
+    return o;
+}
+
 static void resolve_unknown_method(void) {
     SsfxSettings o = resolve(1, "ssgi", 100, 100, 100, 0);
     CHECK(o.method == SSFX_CORTAO), CHECK(o.bad_method == 1), CHECK(o.on);
@@ -60,6 +67,23 @@ static void resolve_vbgi_ao_only(void) {
     CHECK(resolve(1, "cortao", 0, 100, 0, 1).on);
     CHECK(!resolve(0, "vbgi", 100, 100, 100, 0).on);
     CHECK(resolve(1, "cortao", 100, 100, 100, 2).debug == 1);
+}
+
+static void resolve_bounce(void) {
+    CHECK(resolve_b(1, "cortao", 100, 100, 100, 0, "traced").bounce == SSFX_BOUNCE_TRACED);
+    CHECK(resolve_b(1, "cortao", 100, 100, 100, 0, "fit").bounce == SSFX_BOUNCE_FIT);
+    CHECK(resolve_b(1, "cortao", 100, 100, 100, 0, NULL).bounce == SSFX_BOUNCE_OFF);
+    SsfxSettings o = resolve_b(1, "cortao", 100, 100, 100, 0, "rtgi");
+    CHECK(o.bounce == SSFX_BOUNCE_OFF), CHECK(o.bad_bounce == 1);
+    CHECK(resolve_b(1, "vbgi", 100, 100, 100, 0, "traced").bounce == SSFX_BOUNCE_OFF);
+    CHECK(resolve_b(1, "cortao", 0, 100, 50, 0, "traced").on);    // the bounce alone
+    CHECK(!resolve_b(1, "cortao", 0, 100, 50, 0, "fit").on);      // fit acts only through the occlusion
+    CHECK(resolve_b(1, "cortao", 100, 100, 0, 0, "traced").bounce == SSFX_BOUNCE_OFF);
+    CHECK(resolve_b(1, "cortao", 100, 100, 0, 0, "fit").bounce == SSFX_BOUNCE_OFF);
+    o = resolve_b(1, "cortao", 100, 100, 0, 2, "traced");
+    CHECK(o.bounce == SSFX_BOUNCE_TRACED), CHECK(o.debug == 2);
+    CHECK(resolve_b(1, "cortao", 100, 100, 100, 2, "fit").debug == 1);
+    CHECK(resolve_b(1, "cortao", 100, 100, 100, 2, NULL).debug == 1);
 }
 
 static void resolve_clamps(void) {
@@ -86,6 +110,7 @@ int main(void) {
     camera_refuses_shear();
     resolve_unknown_method();
     resolve_vbgi_ao_only();
+    resolve_bounce();
     resolve_clamps();
     half_sizes();
     history_fresh();

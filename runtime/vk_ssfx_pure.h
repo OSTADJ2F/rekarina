@@ -8,12 +8,18 @@
 // The two methods; REKARINA_AO_METHOD picks one, and only that one runs (vk_ssfx.c vk_ssfx_mask).
 typedef enum { SSFX_CORTAO, SSFX_VBGI } SsfxMethod;
 
+// The bounce light CORTAO can add (REKARINA_AO_BOUNCE): none, a fit of the surface's colour kept in creases, or the
+// colour of nearby lit surfaces traced from the screen. The visibility bitmask has its own bounce light and takes none.
+typedef enum { SSFX_BOUNCE_OFF, SSFX_BOUNCE_FIT, SSFX_BOUNCE_TRACED } SsfxBounce;
+
 // The settings as read: REKARINA_AO, REKARINA_AO_METHOD, REKARINA_AO_STRENGTH, REKARINA_AO_RADIUS,
-// REKARINA_GI_STRENGTH and REKARINA_AO_DEBUG (0 off, 1 the occlusion alone, 2 the bounce light alone).
+// REKARINA_GI_STRENGTH, REKARINA_AO_DEBUG (0 off, 1 the occlusion alone, 2 the bounce light alone) and
+// REKARINA_AO_BOUNCE (last, so a positional initialiser without it leaves it NULL: off).
 typedef struct {
     int on;
     const char *method;
     int strength, radius_cm, gi_strength, debug;
+    const char *bounce;
 } SsfxCfgIn;
 
 typedef struct {
@@ -21,6 +27,8 @@ typedef struct {
     SsfxMethod method;
     int strength, radius_cm, gi_strength, debug;
     int bad_method;   // the method named is neither: CORTAO runs
+    SsfxBounce bounce;   // CORTAO's bounce light; off for the visibility bitmask and when gi_strength leaves nothing
+    int bad_bounce;      // the bounce named is none of off, fit, traced: off
 } SsfxSettings;
 
 static inline int ssfx_clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -35,8 +43,20 @@ static inline void ssfx_resolve(const SsfxCfgIn *in, SsfxSettings *o) {
     o->radius_cm = ssfx_clampi(in->radius_cm, 25, 400);
     o->gi_strength = ssfx_clampi(in->gi_strength, 0, 200);
     o->debug = ssfx_clampi(in->debug, 0, 2);
-    if (o->debug == 2 && o->method != SSFX_VBGI) o->debug = 1;   // CORTAO has no bounce light to show
-    int shows = o->strength > 0 || (o->method == SSFX_VBGI && o->gi_strength > 0) || o->debug;
+    o->bounce = SSFX_BOUNCE_OFF, o->bad_bounce = 0;
+    if (in->bounce && *in->bounce) {
+        if (!strcmp(in->bounce, "fit")) o->bounce = SSFX_BOUNCE_FIT;
+        else if (!strcmp(in->bounce, "traced")) o->bounce = SSFX_BOUNCE_TRACED;
+        else if (strcmp(in->bounce, "off")) o->bad_bounce = 1;
+    }
+    if (o->method == SSFX_VBGI) o->bounce = SSFX_BOUNCE_OFF;
+    // CORTAO shows the bounce light alone only when it traces one
+    if (o->debug == 2 && o->method != SSFX_VBGI && o->bounce != SSFX_BOUNCE_TRACED) o->debug = 1;
+    // no strength, no bounce; the traced one stays for its debug view
+    if (o->gi_strength == 0 && (o->bounce == SSFX_BOUNCE_FIT || (o->bounce == SSFX_BOUNCE_TRACED && o->debug != 2)))
+        o->bounce = SSFX_BOUNCE_OFF;
+    int shows = o->strength > 0 || ((o->method == SSFX_VBGI || o->bounce == SSFX_BOUNCE_TRACED) && o->gi_strength > 0) ||
+                o->debug;
     o->on = in->on && shows;
 }
 

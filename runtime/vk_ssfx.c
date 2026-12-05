@@ -141,7 +141,7 @@ static struct {
     unsigned seen;   // cfg_version() + 1 at the last read, 0 before
     int on;          // read by any thread
     SsfxSettings set;
-    int told_bad;
+    int told_bad, told_bad_bounce;
     int ready;       // the pipelines: 0 not made, 1 made, -1 failed
     SsfxPass p_normal, p_blur;
     VkSampler near_border, near_clamp, lin_clamp;
@@ -184,25 +184,35 @@ void vk_ssfx_settings(void) {
     const char *e = cfg_get("REKARINA_AO_DEBUG");   // 1: the picture is the occlusion in grey, 2: the bounce light
     int debug = e && *e ? (!strcmp(e, "2") ? 2 : strcmp(e, "0") ? 1 : 0) : 0;
     SsfxCfgIn in = {cfg_bool("REKARINA_AO"), cfg_get("REKARINA_AO_METHOD"), cfg_int("REKARINA_AO_STRENGTH"),
-                    cfg_int("REKARINA_AO_RADIUS"), cfg_int("REKARINA_GI_STRENGTH"), debug};
+                    cfg_int("REKARINA_AO_RADIUS"), cfg_int("REKARINA_GI_STRENGTH"), debug,
+                    cfg_get("REKARINA_AO_BOUNCE")};
     SsfxSettings n;
     ssfx_resolve(&in, &n);
     const SsfxSettings o = S.set;
     if (n.bad_method && !S.told_bad++)
         rt_log("vk: ambient occlusion method \"%s\" unknown: CORTAO runs", in.method ? in.method : "");
+    if (n.bad_bounce && !S.told_bad_bounce++)
+        rt_log("vk: ambient occlusion bounce \"%s\" unknown: off", in.bounce ? in.bounce : "");
     if (!first && n.method != o.method) {
         drop_method(o.method);   // its images and history: the next frame starts the new method afresh
         S.prev_ok = 0, S.made_frame = 0;
     }
-    if (first || n.on != o.on || n.method != o.method || n.debug != o.debug)
+    if (first || n.on != o.on || n.method != o.method || n.debug != o.debug ||
+        n.bounce != o.bounce)
         rt_log("vk: ambient occlusion %s%s%s%s", n.on ? "on, " : "off", n.on ? method_name(n.method) : "",
                n.on && n.debug == 1 ? " (debug: the occlusion alone)" : "",
                n.on && n.debug == 2 ? " (debug: the bounce light alone)" : "");
     if (n.on && (n.strength != o.strength || n.radius_cm != o.radius_cm || n.gi_strength != o.gi_strength ||
-                 n.method != o.method))
-        rt_log(n.method == SSFX_VBGI ? "vk: ambient occlusion at %d %% strength, %d cm radius, bounce light at %d %%"
-                                     : "vk: ambient occlusion at %d %% strength, %d cm radius",
-               n.strength, n.radius_cm, n.gi_strength);
+                 n.method != o.method || n.bounce != o.bounce)) {
+        if (n.method == SSFX_VBGI)
+            rt_log("vk: ambient occlusion at %d %% strength, %d cm radius, bounce light at %d %%", n.strength,
+                   n.radius_cm, n.gi_strength);
+        else if (n.bounce != SSFX_BOUNCE_OFF)
+            rt_log("vk: ambient occlusion at %d %% strength, %d cm radius, bounce light %s at %d %%", n.strength,
+                   n.radius_cm, n.bounce == SSFX_BOUNCE_FIT ? "fit" : "traced", n.gi_strength);
+        else
+            rt_log("vk: ambient occlusion at %d %% strength, %d cm radius", n.strength, n.radius_cm);
+    }
     S.set = n;
     __atomic_store_n(&S.on, n.on, __ATOMIC_RELAXED);
 }
