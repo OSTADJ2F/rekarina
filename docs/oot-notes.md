@@ -4922,3 +4922,46 @@ lights', on every opaque thing, the characters included. The fog is drawn over i
 - Checked in the game (2026-12-05, the forest, `REKARINA_HDR=0`, frame 3000): the debug view is the grey term over
   the whole opaque picture, hero included, with the fog and the see-through things drawn over it; with the term
   applied, the tunnel's inside and the ground along the arches' feet are darker than with it off.
+
+## 2026-12-05: visibility-bitmask ambient occlusion and bounce light (`REKARINA_AO_METHOD=vbgi`)
+
+A second ambient occlusion method beside CORTAO, chosen with `REKARINA_AO_METHOD` (`cortao`, the default, or `vbgi`);
+`REKARINA_AO` stays the switch, and only the chosen method runs. No published source of the method by that name was
+found (the paper's authors' blog shows code without a license), so ours is written from the paper: Therrien, Levesque
+and Gilet, *Screen Space Indirect Lighting with Visibility Bitmask* (arXiv 2301.11376). Each pixel walks a few
+directions of the screen and marks which of 32 sectors of its hemisphere the surfaces along them hide, each surface
+taken as a slab of a given thickness behind its face, rather than raising one horizon; the share of clear sectors is
+the occlusion, and the light of each surface reaches the pixel through the sectors it is the first to hide. One pass
+gives both, and they agree.
+
+The shared parts moved out of `vk_cortao.c` into `runtime/vk_ssfx.c`: the settings, the camera read from the scene
+context block (`vk_ssfx_pure.h` `ssfx_camera`, checked in `tests/ssfx_check.c` against the forest's projection), the
+normals rebuilt from the depth and smoothed, the reprojection, and the composite's moment (the first pass after the
+scene's lit passes, as described above). Switching the method drops the other's images and starts without history.
+
+The passes (`runtime/vk_vbgi.c`), at half the scene's size (rounded up):
+
+1. `vbgi_down.comp`, after the normals: of each 2x2 block, the texel nearest the camera.
+2. `vbgi_light.comp`, at the composite's moment: this frame's lit picture (before the fog), each block's texels within
+   10 % of the kept distance averaged. That is the bounce light's source: one bounce, of this frame's light.
+3. `vbgi_trace.comp`: 2 slices a pixel a frame, 12 steps each way, spaced by the square of the step's share of the
+   radius (`ao_radius`, capped at 20 % of the height), a thickness of 0.5 m, interleaved gradient noise moved each
+   frame. A sample's newly hidden sectors times its light, times how much its face turns to the pixel and the pixel's
+   face to it, is summed; the sum is scaled by 2. Sky samples hide nothing and send nothing. The sector arithmetic
+   is `vbgi_bits.glsl`, which `tests/vbgi_bits_check.c` compiles as C.
+4. `vbgi_denoise.comp`: a 5x5 average weighted by distance and normal.
+5. `vbgi_temporal.comp`: the history reprojected by the camera, held within this frame's 3x3 range, weight 0.9.
+6. `vbgi_composite.comp`: up to the full size from the four nearest half-size texels, weighted by place, distance and
+   normal; the lit picture times the occlusion (halved where the mask says the sun lights the pixel, as CORTAO's),
+   plus the bounce light times a surface colour guessed from the lit pixel's hue at a mean albedo of 0.4, times
+   `gi_strength` (0-200 %, default 100). A forward renderer keeps no surface colour apart from its light, so the guess
+   is too strong on very dark surfaces and too weak on bright ones. `REKARINA_AO_DEBUG=1` shows the occlusion in grey,
+   `=2` the bounce light alone.
+
+- Settings: the Screen tab shows the method under the ambient occlusion toggle, and the bounce strength when the
+  method is the visibility bitmask. All apply at once.
+- Checked in the game (2026-12-05, RTX 5070, 2560x1440 with DLSS, the scene at 1707x960, so the passes at 854x480; the
+  forest, `REKARINA_HDR=0`): no fault and no Vulkan error, the log's projection the same as CORTAO's run; the
+  picture whole; the debug view of the bounce green and brown on the lit ground and black on the unlit cave walls.
+- Still open: its GPU time against CORTAO's; tuning the thickness, the albedo guess and the temporal weight; a second
+  bounce from last frame's picture.
