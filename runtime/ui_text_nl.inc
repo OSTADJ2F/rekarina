@@ -117,11 +117,16 @@
     [UI_MENU_AO_STRENGTH] = "Sterkte van de omgevingsocclusie",
     [UI_MENU_AO_STRENGTH_DESC] = "Hoe donker de omgevingsocclusie is, in procent.",
     [UI_MENU_AO_METHOD] = "Methode voor omgevingsocclusie",
-    [UI_MENU_AO_METHOD_DESC] = "CORTAO maakt alleen donkerder. Zichtbaarheidsbitmasker voegt ook licht toe dat van nabije oppervlakken terugkaatst, maar kost meer. Werkt meteen.",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO werkt op de volle schermgrootte en kan teruggekaatst licht toevoegen (hieronder). Zichtbaarheidsbitmasker werkt op de halve grootte en voegt altijd licht toe dat van nabije oppervlakken terugkaatst. Werkt meteen.",
     [UI_MENU_AO_METHOD_VBGI] = "Zichtbaarheidsbitmasker (met teruggekaatst licht)",
     [UI_MENU_GI_STRENGTH] = "Sterkte van teruggekaatst licht",
-    [UI_MENU_GI_STRENGTH_DESC] = "Hoeveel kleur verlichte oppervlakken in de buurt op hun omgeving werpen, in procent. De kleur van een oppervlak wordt uit het beeld geschat, dus zeer donkere of zeer lichte oppervlakken kunnen te veel of te weinig krijgen.",
+    [UI_MENU_GI_STRENGTH_DESC] = "Hoe sterk het teruggekaatste licht is, in procent. De kleur van een oppervlak wordt uit het beeld geschat, dus zeer donkere of zeer lichte oppervlakken kunnen te veel of te weinig krijgen.",
     [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
+    [UI_MENU_AO_BOUNCE] = "Teruggekaatst licht",
+    [UI_MENU_AO_BOUNCE_DESC] = "Uit: CORTAO maakt alleen donkerder. Benaderd: naden behouden een beetje van de eigen kleur van het oppervlak, bijna zonder kosten. Getraceerd: verlichte oppervlakken in de buurt werpen hun kleur op hun omgeving, tegen hogere kosten. Werkt meteen.",
+    [UI_MENU_AO_BOUNCE_OFF] = "Uit",
+    [UI_MENU_AO_BOUNCE_FIT] = "Benaderd",
+    [UI_MENU_AO_BOUNCE_TRACED] = "Getraceerd",
     [UI_MENU_SHADOW_RANGE] = "Bereik schaduwcascades",
     [UI_MENU_SHADOW_RANGE_DESC] = "Schuift de afstanden waarop schaduwen zachter worden (20, 40, 80 en 160 m in het spel) "
                                   "verder weg. Verdeelt de shadow map over meer grond: verhoog daarbij de "

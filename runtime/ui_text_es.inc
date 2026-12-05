@@ -119,11 +119,16 @@
     [UI_MENU_AO_STRENGTH] = "Intensidad de la oclusión ambiental",
     [UI_MENU_AO_STRENGTH_DESC] = "Lo oscura que es la oclusión ambiental, en porcentaje.",
     [UI_MENU_AO_METHOD] = "Método de oclusión ambiental",
-    [UI_MENU_AO_METHOD_DESC] = "CORTAO solo oscurece. Máscara de visibilidad también añade la luz que rebota en las superficies cercanas, con mayor coste. Se aplica al instante.",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO trabaja al tamaño completo de la pantalla y puede añadir luz rebotada (abajo). Máscara de visibilidad trabaja a la mitad del tamaño y siempre añade la luz que rebota en las superficies cercanas. Se aplica al instante.",
     [UI_MENU_AO_METHOD_VBGI] = "Máscara de visibilidad (con luz rebotada)",
     [UI_MENU_GI_STRENGTH] = "Intensidad de la luz rebotada",
-    [UI_MENU_GI_STRENGTH_DESC] = "Cuánto color proyectan las superficies iluminadas cercanas sobre su entorno, en porcentaje. El color de la superficie se estima a partir de la imagen, así que las superficies muy oscuras o muy claras pueden recibir demasiado o muy poco.",
+    [UI_MENU_GI_STRENGTH_DESC] = "La intensidad de la luz rebotada, en porcentaje. El color de la superficie se estima a partir de la imagen, así que las superficies muy oscuras o muy claras pueden recibir demasiado o muy poco.",
     [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
+    [UI_MENU_AO_BOUNCE] = "Luz rebotada",
+    [UI_MENU_AO_BOUNCE_DESC] = "Desactivado: CORTAO solo oscurece. Aproximada: los pliegues conservan un poco del color de la propia superficie, casi sin coste. Trazada: las superficies iluminadas cercanas proyectan su color sobre su entorno, con mayor coste. Se aplica al instante.",
+    [UI_MENU_AO_BOUNCE_OFF] = "Desactivado",
+    [UI_MENU_AO_BOUNCE_FIT] = "Aproximada",
+    [UI_MENU_AO_BOUNCE_TRACED] = "Trazada",
     [UI_MENU_SHADOW_RANGE] = "Alcance de cascadas de sombra",
     [UI_MENU_SHADOW_RANGE_DESC] = "Aleja los escalones en los que las sombras se vuelven más suaves (20, 40, 80 y 160 m "
                                   "en el juego). Reparte el mapa de sombras sobre más terreno: sube con él Resolución de "

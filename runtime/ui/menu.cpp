@@ -1325,8 +1325,15 @@ static void tab_screen(float scale, const MenuTarget *target) {
                 // one method or the other, never both (vk_ssfx.c vk_ssfx_mask)
                 static const UiTextId ao_methods[] = {UI_MENU_AO_METHOD_CORTAO, UI_MENU_AO_METHOD_VBGI};
                 opt_choice("REKARINA_AO_METHOD", UI_MENU_AO_METHOD, ao_methods, 2, UI_MENU_AO_METHOD_DESC);
+                const bool vbgi = !strcmp(cfg_value("REKARINA_AO_METHOD"), "vbgi");
+                if (!vbgi) {
+                    // CORTAO's own bounce light, in cfg.c's order off|fit|traced
+                    static const UiTextId bounces[] = {UI_MENU_AO_BOUNCE_OFF, UI_MENU_AO_BOUNCE_FIT,
+                                                       UI_MENU_AO_BOUNCE_TRACED};
+                    opt_choice("REKARINA_AO_BOUNCE", UI_MENU_AO_BOUNCE, bounces, 3, UI_MENU_AO_BOUNCE_DESC);
+                }
                 opt_slider("REKARINA_AO_STRENGTH", UI_MENU_AO_STRENGTH, 10, 100, UI_MENU_AO_STRENGTH_DESC, 10, "%.0f %%");
-                if (!strcmp(cfg_value("REKARINA_AO_METHOD"), "vbgi"))
+                if (vbgi || strcmp(cfg_value("REKARINA_AO_BOUNCE"), "off"))
                     opt_slider("REKARINA_GI_STRENGTH", UI_MENU_GI_STRENGTH, 0, 200, UI_MENU_GI_STRENGTH_DESC, 10,
                                "%.0f %%");
             }

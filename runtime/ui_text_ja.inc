@@ -110,11 +110,16 @@
     [UI_MENU_AO_STRENGTH] = "アンビエントオクルージョンの強さ",
     [UI_MENU_AO_STRENGTH_DESC] = "アンビエントオクルージョンの濃さを割合で指定します。",
     [UI_MENU_AO_METHOD] = "アンビエントオクルージョンの方式",
-    [UI_MENU_AO_METHOD_DESC] = "CORTAO は暗くするだけです。可視性ビットマスクは近くの面から跳ね返った光も加えますが、負荷が高くなります。すぐに反映されます。",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO は画面と同じ大きさで動作し、反射光を加えることもできます（下）。可視性ビットマスクは半分の大きさで動作し、近くの面から跳ね返った光を常に加えます。すぐに反映されます。",
     [UI_MENU_AO_METHOD_VBGI] = "可視性ビットマスク（反射光あり）",
     [UI_MENU_GI_STRENGTH] = "反射光の強さ",
-    [UI_MENU_GI_STRENGTH_DESC] = "照らされた近くの面が周囲に投げかける色の量を割合で指定します。面の色は画面から推定するため、とても暗い面や明るい面では多すぎたり少なすぎたりすることがあります。",
+    [UI_MENU_GI_STRENGTH_DESC] = "反射光の強さを割合で指定します。面の色は画面から推定するため、とても暗い面や明るい面では多すぎたり少なすぎたりすることがあります。",
     [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
+    [UI_MENU_AO_BOUNCE] = "反射光",
+    [UI_MENU_AO_BOUNCE_DESC] = "オフ：CORTAO は暗くするだけです。近似：隙間に面自身の色が少し残り、負荷はほとんどありません。トレース：照らされた近くの面が周囲に色を投げかけますが、負荷は高くなります。すぐに反映されます。",
+    [UI_MENU_AO_BOUNCE_OFF] = "オフ",
+    [UI_MENU_AO_BOUNCE_FIT] = "近似",
+    [UI_MENU_AO_BOUNCE_TRACED] = "トレース",
     [UI_MENU_SHADOW_RANGE] = "影カスケードの範囲",
     [UI_MENU_SHADOW_RANGE_DESC] = "影がやわらかくなる境目（ゲーム標準は20、40、80、160 m）を遠くへ動かします。"
                                   "シャドウマップがより広い地面に引き伸ばされるので、「影の解像度」も一緒に上げてください。"

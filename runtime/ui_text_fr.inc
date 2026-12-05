@@ -118,11 +118,16 @@
     [UI_MENU_AO_STRENGTH] = "Intensité de l'occlusion ambiante",
     [UI_MENU_AO_STRENGTH_DESC] = "L'obscurité de l'occlusion ambiante, en pourcentage.",
     [UI_MENU_AO_METHOD] = "Méthode d'occlusion ambiante",
-    [UI_MENU_AO_METHOD_DESC] = "CORTAO ne fait qu'assombrir. Le masque de visibilité ajoute aussi la lumière renvoyée par les surfaces proches, pour un coût plus élevé. S'applique immédiatement.",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO travaille à la taille complète de l'écran et peut ajouter de la lumière renvoyée (ci-dessous). Le masque de visibilité travaille à moitié taille et ajoute toujours la lumière renvoyée par les surfaces proches. S'applique immédiatement.",
     [UI_MENU_AO_METHOD_VBGI] = "Masque de visibilité (avec lumière renvoyée)",
     [UI_MENU_GI_STRENGTH] = "Intensité de la lumière renvoyée",
-    [UI_MENU_GI_STRENGTH_DESC] = "La quantité de couleur que les surfaces éclairées proches projettent autour d'elles, en pourcentage. La couleur de la surface est devinée à partir de l'image : les surfaces très sombres ou très claires peuvent en recevoir trop ou trop peu.",
+    [UI_MENU_GI_STRENGTH_DESC] = "L'intensité de la lumière renvoyée, en pourcentage. La couleur de la surface est devinée à partir de l'image : les surfaces très sombres ou très claires peuvent en recevoir trop ou trop peu.",
     [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
+    [UI_MENU_AO_BOUNCE] = "Lumière renvoyée",
+    [UI_MENU_AO_BOUNCE_DESC] = "Désactivée : CORTAO ne fait qu'assombrir. Approchée : les creux gardent un peu de la couleur propre de la surface, presque sans coût. Tracée : les surfaces éclairées proches projettent leur couleur autour d'elles, pour un coût plus élevé. S'applique immédiatement.",
+    [UI_MENU_AO_BOUNCE_OFF] = "Désactivée",
+    [UI_MENU_AO_BOUNCE_FIT] = "Approchée",
+    [UI_MENU_AO_BOUNCE_TRACED] = "Tracée",
     [UI_MENU_SHADOW_RANGE] = "Portée des cascades d'ombres",
     [UI_MENU_SHADOW_RANGE_DESC] = "Repousse plus loin les paliers où les ombres s'adoucissent (20, 40, 80 et 160 m dans le "
                                   "jeu). Étale la carte d'ombres sur plus de terrain : augmentez aussi Résolution des ombres. "

@@ -116,11 +116,16 @@
     [UI_MENU_AO_STRENGTH] = "Intensità dell'occlusione ambientale",
     [UI_MENU_AO_STRENGTH_DESC] = "Quanto è scura l'occlusione ambientale, in percentuale.",
     [UI_MENU_AO_METHOD] = "Metodo di occlusione ambientale",
-    [UI_MENU_AO_METHOD_DESC] = "CORTAO scurisce soltanto. La maschera di visibilità aggiunge anche la luce riflessa dalle superfici vicine, a un costo maggiore. Si applica subito.",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO lavora alla dimensione piena dello schermo e può aggiungere luce riflessa (sotto). La maschera di visibilità lavora a metà dimensione e aggiunge sempre la luce riflessa dalle superfici vicine. Si applica subito.",
     [UI_MENU_AO_METHOD_VBGI] = "Maschera di visibilità (con luce riflessa)",
     [UI_MENU_GI_STRENGTH] = "Intensità della luce riflessa",
-    [UI_MENU_GI_STRENGTH_DESC] = "Quanto colore le superfici illuminate vicine proiettano attorno, in percentuale. Il colore della superficie è stimato dall'immagine, quindi superfici molto scure o molto chiare possono riceverne troppo o troppo poco.",
+    [UI_MENU_GI_STRENGTH_DESC] = "L'intensità della luce riflessa, in percentuale. Il colore della superficie è stimato dall'immagine, quindi superfici molto scure o molto chiare possono riceverne troppo o troppo poco.",
     [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
+    [UI_MENU_AO_BOUNCE] = "Luce riflessa",
+    [UI_MENU_AO_BOUNCE_DESC] = "Disattivata: CORTAO scurisce soltanto. Approssimata: le fessure conservano un po' del colore della superficie stessa, quasi senza costo. Tracciata: le superfici illuminate vicine proiettano il loro colore attorno, a un costo maggiore. Si applica subito.",
+    [UI_MENU_AO_BOUNCE_OFF] = "Disattivata",
+    [UI_MENU_AO_BOUNCE_FIT] = "Approssimata",
+    [UI_MENU_AO_BOUNCE_TRACED] = "Tracciata",
     [UI_MENU_SHADOW_RANGE] = "Portata cascate ombre",
     [UI_MENU_SHADOW_RANGE_DESC] = "Sposta più lontano le soglie a cui le ombre diventano più morbide (i 20, 40, 80 e 160 m "
                                   "del gioco). Distribuisce la mappa delle ombre su più terreno: aumenta insieme anche "

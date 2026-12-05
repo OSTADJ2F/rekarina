@@ -106,11 +106,16 @@
     [UI_MENU_AO_STRENGTH] = "環境光遮蔽強度",
     [UI_MENU_AO_STRENGTH_DESC] = "環境光遮蔽的深淺，以百分比表示。",
     [UI_MENU_AO_METHOD] = "環境光遮蔽方式",
-    [UI_MENU_AO_METHOD_DESC] = "CORTAO 只會變暗。可見性位元遮罩還會加入附近表面反射的光，開銷更大。立即生效。",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO 以螢幕的完整尺寸運行，並可加入反射光（見下）。可見性位元遮罩以一半尺寸運行，並且總會加入附近表面反射的光。立即生效。",
     [UI_MENU_AO_METHOD_VBGI] = "可見性位元遮罩（含反射光）",
     [UI_MENU_GI_STRENGTH] = "反射光強度",
-    [UI_MENU_GI_STRENGTH_DESC] = "附近受光表面向周圍投射多少顏色，以百分比表示。表面顏色由畫面推測，因此很暗或很亮的表面可能過多或過少。",
+    [UI_MENU_GI_STRENGTH_DESC] = "反射光的強度，以百分比表示。表面顏色由畫面推測，因此很暗或很亮的表面可能過多或過少。",
     [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
+    [UI_MENU_AO_BOUNCE] = "反射光",
+    [UI_MENU_AO_BOUNCE_DESC] = "關：CORTAO 只會變暗。近似：縫隙會保留一點表面自身的顏色，幾乎沒有開銷。追蹤：附近受光表面把顏色投射到周圍，開銷較高。立即生效。",
+    [UI_MENU_AO_BOUNCE_OFF] = "關",
+    [UI_MENU_AO_BOUNCE_FIT] = "近似",
+    [UI_MENU_AO_BOUNCE_TRACED] = "追蹤",
     [UI_MENU_SHADOW_RANGE] = "陰影級聯範圍",
     [UI_MENU_SHADOW_RANGE_DESC] = "將陰影逐級變柔和的距離（遊戲原本為 20、40、80 與 160 公尺）往遠處推。"
                                   "陰影貼圖會涵蓋更大的地面：請一併調高「陰影解析度」。"

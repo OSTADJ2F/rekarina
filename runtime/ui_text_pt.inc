@@ -116,11 +116,16 @@
     [UI_MENU_AO_STRENGTH] = "Intensidade da oclusão ambiente",
     [UI_MENU_AO_STRENGTH_DESC] = "Quão escura é a oclusão ambiente, em percentagem.",
     [UI_MENU_AO_METHOD] = "Método de oclusão ambiente",
-    [UI_MENU_AO_METHOD_DESC] = "CORTAO apenas escurece. A máscara de visibilidade também acrescenta a luz refletida pelas superfícies próximas, com custo maior. Aplica-se de imediato.",
+    [UI_MENU_AO_METHOD_DESC] = "CORTAO trabalha no tamanho total do ecrã e pode acrescentar luz refletida (abaixo). A máscara de visibilidade trabalha a metade do tamanho e acrescenta sempre a luz refletida pelas superfícies próximas. Aplica-se de imediato.",
     [UI_MENU_AO_METHOD_VBGI] = "Máscara de visibilidade (com luz refletida)",
     [UI_MENU_GI_STRENGTH] = "Intensidade da luz refletida",
-    [UI_MENU_GI_STRENGTH_DESC] = "Quanta cor as superfícies iluminadas próximas projetam à sua volta, em percentagem. A cor da superfície é estimada a partir da imagem, por isso superfícies muito escuras ou muito claras podem receber demasiado ou demasiado pouco.",
+    [UI_MENU_GI_STRENGTH_DESC] = "A intensidade da luz refletida, em percentagem. A cor da superfície é estimada a partir da imagem, por isso superfícies muito escuras ou muito claras podem receber demasiado ou demasiado pouco.",
     [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
+    [UI_MENU_AO_BOUNCE] = "Luz refletida",
+    [UI_MENU_AO_BOUNCE_DESC] = "Desligado: CORTAO apenas escurece. Aproximada: as dobras mantêm um pouco da cor da própria superfície, quase sem custo. Traçada: as superfícies iluminadas próximas projetam a sua cor à sua volta, com custo maior. Aplica-se de imediato.",
+    [UI_MENU_AO_BOUNCE_OFF] = "Desligado",
+    [UI_MENU_AO_BOUNCE_FIT] = "Aproximada",
+    [UI_MENU_AO_BOUNCE_TRACED] = "Traçada",
     [UI_MENU_SHADOW_RANGE] = "Alcance das cascatas de sombras",
     [UI_MENU_SHADOW_RANGE_DESC] = "Afasta os patamares em que as sombras ficam mais suaves (os 20, 40, 80 e 160 m do "
                                   "jogo). Espalha o mapa de sombras por mais terreno: aumenta também a Resolução das "
