@@ -331,7 +331,10 @@ void vk_cortao_composite(VkExec *ex, const SsfxFrame *f, const VkExecTarget *lit
     VkWriteDescriptorSet wr[3] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &ai), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &mi),
                                   WRITE(2, STORAGE_IMAGE, 1, &si)};
     CompositePush cp = {{(float)w, (float)h, (float)f->set->strength / 100.0f, f->set->debug ? 1.0f : 0.0f},
-                        {AO_SUNLIT_KEEP, 0, 0, 0}};
+                        // The mode is 1 for the fit only: "traced" has no pass yet and acts as "off" until its own
+                        // task pushes the full mode (0 off, 1 fit, 2 traced).
+                        {AO_SUNLIT_KEEP, f->set->bounce == SSFX_BOUNCE_FIT ? 1.0f : 0.0f,
+                         (float)f->set->gi_strength / 100.0f, 0}};
     ssfx_push(cb, &A.pass[P_COMPOSITE], 3, wr, &cp, sizeof cp);
     vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
     ssfx_barrier(cb);   // the pass that follows draws over the darkened picture

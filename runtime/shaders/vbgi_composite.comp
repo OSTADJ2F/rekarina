@@ -5,7 +5,9 @@
 // pixel's (the nearest one where none is). The occlusion darkens the lit picture as CORTAO's does
 // (cortao_composite.comp: by half where the sun lights the pixel); the bounce light is added, times the surface's
 // colour. There is no surface colour apart from its light in a forward renderer: it is guessed from the lit pixel's
-// hue at a mean albedo of ALBEDO, too strong on very dark surfaces and too weak on bright ones.
+// hue (ssfx_albedo.glsl), too strong on very dark surfaces and too weak on bright ones.
+#extension GL_GOOGLE_include_directive : require
+#include "ssfx_albedo.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform sampler2D term_tex;     // the averaged term at half the size (nearest): rgb bounce, a occlusion
@@ -18,8 +20,6 @@ layout(push_constant) uniform Push {
     vec4 p;   // xy: the size, z: the occlusion's strength (0..1), w: debug (1: the occlusion in grey, 2: the bounce)
     vec4 q;   // x: how much of the occlusion a fully sunlit pixel keeps off, y: the bounce's strength, zw: the half size
 } pc;
-
-const float ALBEDO = 0.4;
 
 vec4 term(ivec2 c, vec4 n) {
     ivec2 hs = ivec2(pc.q.zw);
@@ -59,7 +59,6 @@ void main() {
     float sunlit = min(m.r, m.g);
     float k = mix(1.0, t.a, pc.p.z * (1.0 - pc.q.x * sunlit));
     vec4 v = imageLoad(scene, c);
-    float lum = dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));
-    vec3 albedo = clamp(min(v.rgb / max(lum, 1e-4), vec3(4.0)) * ALBEDO, 0.0, 1.0);
+    vec3 albedo = ssfx_albedo(v.rgb);
     imageStore(scene, c, vec4(v.rgb * k + albedo * t.rgb * pc.q.y, v.a));
 }
