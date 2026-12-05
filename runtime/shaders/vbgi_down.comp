@@ -1,0 +1,25 @@
+#version 450
+// Visibility bitmask (runtime/vk_vbgi.c), the half-size geometry: of each 2x2 block of the scene's normals and
+// distances (vk_ssfx.c's smoothed normals: xyz the view-space normal, w the distance, 0 for the sky), the texel nearest
+// the camera, so that a thin thing in front of a far one keeps its place at half the size. The sky only where all four
+// are sky.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D normal_tex;               // the scene's normals and distances (nearest)
+layout(binding = 1, rgba16f) uniform writeonly image2D geo_out;  // the same at half the size
+
+layout(push_constant) uniform Push {
+    vec4 size;   // xy: the scene's size, zw: the half size
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= int(pc.size.z) || p.y >= int(pc.size.w)) return;
+    ivec2 last = ivec2(pc.size.xy) - 1;
+    vec4 best = vec4(0.0, 0.0, 1.0, 0.0);
+    for (int k = 0; k < 4; k++) {
+        vec4 s = texelFetch(normal_tex, min(p * 2 + ivec2(k & 1, k >> 1), last), 0);
+        if (s.w > 0.0 && (best.w <= 0.0 || s.w < best.w)) best = s;
+    }
+    imageStore(geo_out, p, best);
+}

@@ -1,0 +1,36 @@
+#version 450
+// Visibility bitmask (runtime/vk_vbgi.c), the bounce light's source: the lit picture as the game's opaque lighting
+// left it (before the fog), at half the size. Each half-size texel averages the texels of its 2x2 block whose
+// distance is within 10 % of the one the half-size geometry kept (vbgi_down.comp), so that light from a surface behind
+// does not bleed into the one in front.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D geo_tex;                         // the half-size geometry (nearest)
+layout(binding = 1) uniform sampler2D normal_tex;                      // the scene's normals and distances (nearest)
+layout(binding = 2, r11f_g11f_b10f) uniform readonly image2D scene;    // the lit picture
+layout(binding = 3, rgba16f) uniform writeonly image2D light_out;
+
+layout(push_constant) uniform Push {
+    vec4 size;   // xy: the scene's size, zw: the half size
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= int(pc.size.z) || p.y >= int(pc.size.w)) return;
+    float d = texelFetch(geo_tex, p, 0).w;
+    if (d <= 0.0) {
+        imageStore(light_out, p, vec4(0.0));
+        return;
+    }
+    ivec2 last = ivec2(pc.size.xy) - 1;
+    vec3 sum = vec3(0.0);
+    float n = 0.0;
+    for (int k = 0; k < 4; k++) {
+        ivec2 q = min(p * 2 + ivec2(k & 1, k >> 1), last);
+        float dq = texelFetch(normal_tex, q, 0).w;
+        if (dq <= 0.0 || abs(dq - d) > 0.1 * d) continue;
+        sum += imageLoad(scene, q).rgb;
+        n += 1.0;
+    }
+    imageStore(light_out, p, vec4(n > 0.0 ? sum / n : vec3(0.0), 1.0));
+}

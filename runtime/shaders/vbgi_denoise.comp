@@ -1,0 +1,35 @@
+#version 450
+// Visibility bitmask (runtime/vk_vbgi.c), the spatial pass: a 5x5 average of the trace at half the size, a neighbour
+// weighted by how near its distance is to the centre's and how close its normal, so that edges stay sharp.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D trace_tex;   // the trace (nearest)
+layout(binding = 1) uniform sampler2D geo_tex;     // the half-size geometry (nearest)
+layout(binding = 2, rgba16f) uniform writeonly image2D denoise_out;
+
+layout(push_constant) uniform Push {
+    vec4 size;   // xy: the half size
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), size = ivec2(pc.size.xy);
+    if (p.x >= size.x || p.y >= size.y) return;
+    vec4 g = texelFetch(geo_tex, p, 0), c = texelFetch(trace_tex, p, 0);
+    if (g.w <= 0.0) {
+        imageStore(denoise_out, p, c);
+        return;
+    }
+    vec4 sum = c;
+    float ws = 1.0;
+    for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++) {
+            ivec2 q = p + ivec2(dx, dy);
+            if ((dx == 0 && dy == 0) || any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+            vec4 gs = texelFetch(geo_tex, q, 0);
+            if (gs.w <= 0.0) continue;
+            float w = exp(-32.0 * abs(gs.w - g.w) / g.w) * pow(max(dot(g.xyz, gs.xyz), 0.0), 8.0);
+            sum += texelFetch(trace_tex, q, 0) * w;
+            ws += w;
+        }
+    imageStore(denoise_out, p, sum / ws);
+}

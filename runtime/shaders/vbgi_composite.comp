@@ -1,0 +1,65 @@
+#version 450
+// Visibility bitmask (runtime/vk_vbgi.c), the composite, at the scene's size, after the game's opaque lighting and
+// before the fog and the see-through things are drawn over it. The averaged half-size term is brought up to the full
+// size from its four nearest texels, each weighted by its place and by how near its distance and normal are to the
+// pixel's (the nearest one where none is). The occlusion darkens the lit picture as CORTAO's does
+// (cortao_composite.comp: by half where the sun lights the pixel); the bounce light is added, times the surface's
+// colour. There is no surface colour apart from its light in a forward renderer: it is guessed from the lit pixel's
+// hue at a mean albedo of ALBEDO, too strong on very dark surfaces and too weak on bright ones.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D term_tex;     // the averaged term at half the size (nearest): rgb bounce, a occlusion
+layout(binding = 1) uniform sampler2D geo_tex;      // the half-size geometry (nearest)
+layout(binding = 2) uniform sampler2D normal_tex;   // the scene's normals and distances (nearest)
+layout(binding = 3) uniform sampler2D mask_tex;     // the sun-shadow mask (nearest): r and g, the sun's light
+layout(binding = 4, r11f_g11f_b10f) uniform image2D scene;   // the lit picture, changed in place
+
+layout(push_constant) uniform Push {
+    vec4 p;   // xy: the size, z: the occlusion's strength (0..1), w: debug (1: the occlusion in grey, 2: the bounce)
+    vec4 q;   // x: how much of the occlusion a fully sunlit pixel keeps off, y: the bounce's strength, zw: the half size
+} pc;
+
+const float ALBEDO = 0.4;
+
+vec4 term(ivec2 c, vec4 n) {
+    ivec2 hs = ivec2(pc.q.zw);
+    vec2 hc = (vec2(c) + 0.5) * 0.5 - 0.5;
+    ivec2 b = ivec2(floor(hc));
+    vec2 fr = hc - vec2(b);
+    vec4 sum = vec4(0.0);
+    float ws = 0.0;
+    for (int k = 0; k < 4; k++) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        ivec2 q = clamp(b + o, ivec2(0), hs - 1);
+        vec4 gs = texelFetch(geo_tex, q, 0);
+        if (gs.w <= 0.0) continue;
+        float bw = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
+        float w = bw * exp(-32.0 * abs(gs.w - n.w) / n.w) * pow(max(dot(n.xyz, gs.xyz), 0.0), 8.0);
+        sum += texelFetch(term_tex, q, 0) * w;
+        ws += w;
+    }
+    return ws > 1e-4 ? sum / ws : texelFetch(term_tex, clamp(c / 2, ivec2(0), hs - 1), 0);
+}
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= int(pc.p.x) || c.y >= int(pc.p.y)) return;
+    vec4 n = texelFetch(normal_tex, c, 0);
+    vec4 t = n.w > 0.0 ? term(c, n) : vec4(0.0, 0.0, 0.0, 1.0);
+    if (pc.p.w > 1.5) {
+        imageStore(scene, c, vec4(t.rgb, 1.0));
+        return;
+    }
+    if (pc.p.w > 0.5) {
+        imageStore(scene, c, vec4(vec3(t.a * 0.5), 1.0));
+        return;
+    }
+    if (n.w <= 0.0) return;
+    vec4 m = texelFetch(mask_tex, c, 0);
+    float sunlit = min(m.r, m.g);
+    float k = mix(1.0, t.a, pc.p.z * (1.0 - pc.q.x * sunlit));
+    vec4 v = imageLoad(scene, c);
+    float lum = dot(v.rgb, vec3(0.2126, 0.7152, 0.0722));
+    vec3 albedo = clamp(min(v.rgb / max(lum, 1e-4), vec3(4.0)) * ALBEDO, 0.0, 1.0);
+    imageStore(scene, c, vec4(v.rgb * k + albedo * t.rgb * pc.q.y, v.a));
+}

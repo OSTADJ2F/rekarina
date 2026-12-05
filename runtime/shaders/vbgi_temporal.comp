@@ -1,0 +1,44 @@
+#version 450
+// Visibility bitmask (runtime/vk_vbgi.c), the average over time at half the size, as CORTAO's (cortao_apply.comp):
+// each pixel's surface is taken to last frame's picture by the camera's motion; last frame's value there, held within
+// the range of this frame's 3x3 neighbourhood (so that a moving thing, ground coming into view or a flicker of bright
+// light takes this frame's value), is mixed in by the weight. The result is this frame's term and next frame's history.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0) uniform sampler2D now_tex;    // this frame's denoised trace (nearest)
+layout(binding = 1) uniform sampler2D hist_tex;   // last frame's averaged term (linear, clamped)
+layout(binding = 2) uniform sampler2D geo_tex;    // the half-size geometry (nearest)
+layout(binding = 3, rgba16f) uniform writeonly image2D hist_out;
+
+layout(push_constant) uniform Push {
+    vec4 m0, m1, m2, m3;   // rows of the reprojection: this frame's clip space to last frame's
+    vec4 p;                // xy: the half size, z: the history's weight, w: 1 when the history holds last frame's term
+    vec4 opt;              // xy: 1 / distance = d * x + y (d the stored depth), z: 1 when clip depth runs -w..w
+} pc;
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy), size = ivec2(pc.p.xy);
+    if (c.x >= size.x || c.y >= size.y) return;
+    float dist = texelFetch(geo_tex, c, 0).w;
+    if (dist <= 0.0) {
+        imageStore(hist_out, c, vec4(0.0, 0.0, 0.0, 1.0));
+        return;
+    }
+    vec4 now = texelFetch(now_tex, c, 0), lo = now, hi = now;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++) {
+            ivec2 q = clamp(c + ivec2(dx, dy), ivec2(0), size - 1);
+            if (texelFetch(geo_tex, q, 0).w <= 0.0) continue;
+            vec4 v = texelFetch(now_tex, q, 0);
+            lo = min(lo, v), hi = max(hi, v);
+        }
+    float z = (1.0 / dist - pc.opt.y) / pc.opt.x;
+    float zn = pc.opt.z > 0.5 ? z * 2.0 - 1.0 : z;
+    vec2 win = vec2(c) + 0.5;
+    vec4 ndc = vec4(win.x / pc.p.x * 2.0 - 1.0, 1.0 - win.y / pc.p.y * 2.0, zn, 1.0);
+    vec4 q = vec4(dot(pc.m0, ndc), dot(pc.m1, ndc), dot(pc.m2, ndc), dot(pc.m3, ndc));
+    vec2 uv = vec2(q.x / q.w * 0.5 + 0.5, 0.5 - q.y / q.w * 0.5);
+    bool ok = pc.p.w > 0.5 && q.w > 1e-6 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+    vec4 h = clamp(textureLod(hist_tex, uv, 0.0), lo, hi);
+    imageStore(hist_out, c, mix(now, h, ok ? pc.p.z : 0.0));
+}
