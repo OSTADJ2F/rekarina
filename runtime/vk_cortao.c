@@ -258,8 +258,10 @@ static int traced_pipelines(void) {
 }
 
 // The traced bounce light's images go once the GPU is past them, or at once (now); a main pass left for the
-// composite cannot run without them.
+// composite cannot run without them. Logged when there were images, so that a run's log shows each drop beside the
+// "traced bounce light at" line of each making (bounce_images).
 static void drop_bounce(int now) {
+    if (A.pyr) rt_log("vk: CORTAO traced bounce light: its images dropped");
     for (int i = 0; i < AO_MIPS; i++) ssfx_drop_view(now, &A.pyr_mip[i]);
     ssfx_drop_image(now, &A.pyr, &A.pyr_mem, &A.pyr_all);
     ssfx_drop_image(now, &A.bounce, &A.bounce_mem, &A.bounce_view);
