@@ -1,0 +1,118 @@
+#version 450
+// CORTAO ambient occlusion for OoT (runtime/vk_cortao.c), the traced bounce light (AO_BOUNCE=traced): CORTAO's main
+// pass (cortao/CORTAOMainPass.h, unchanged) with its debug hooks on, which report each occluder that passes CORTAO's
+// tests together with the rays it blocks. The occlusion is written exactly as cortao_main.comp writes it; beside it
+// goes one bounce of this frame's lit picture, gathered from those same occluders. This is screen-space directional
+// occlusion (Ritschel, Grosch and Seidel, "Approximating Dynamic Global Illumination in Image Space", I3D 2009): an
+// occluder is a lit patch that sends its light back along the rays it blocks. A ray blocked by several occluders
+// brings only the first one's light, the rule of the visibility bitmask (Therrien, Levesque and Gilet, arXiv
+// 2301.11376) applied to CORTAO's 16 rays. An occluder's light is read from the radiance pyramid (cortao_radiance.comp)
+// at the texel and mip CORTAO read the occluder from, its normal from the packed buffer there, and it is weighted by
+// cortao_bounce.glsl cb_weight. Out: the occlusion (R8) and the bounce light (RGBA16F, rgb), both left unweighted by
+// the surface's own colour, which the composite guesses (cortao_composite.comp, mode 2).
+//
+// The lines of main() marked "CORTAO's" repeat the setup of cortao_mainPass's perspective branch, which CORTAO keeps
+// local and the hook needs (the pixel's base mip). They are copied from the CORTAO Reference Implementation v1.0.3
+// (https://github.com/theagentd/CORTAO, cortao/CORTAOMainPass.h), MIT License, Copyright (c) 2026 Daniel Isheden; the
+// licence text is in cortao/LICENSE.
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : enable
+
+#define CORTAO_GLSL 1
+#define CORTAO_PERSPECTIVE_PROJECTION 1
+#define CORTAO_SAMPLE_COUNT 12
+#define CORTAO_RAY_COUNT 16
+#define CORTAO_DEBUG_HOOKS 1
+#include "cortao/CORTAOMainPass.h"
+#include "cortao_bounce.glsl"
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(binding = 0) uniform usampler2D packed_tex;   // the packed buffer, all mips (nearest, border 0: off-screen is sky)
+layout(binding = 1) uniform sampler2D normal_tex;    // the smoothed normals (xyz), nearest
+layout(binding = 2) uniform writeonly image2D ao_out;   // the occlusion (R8)
+layout(binding = 3) uniform sampler2D pyramid_tex;   // the radiance pyramid, all mips (the packed buffer's sampler)
+layout(binding = 4, rgba16f) uniform writeonly image2D bounce_out;   // the bounce light (rgb)
+
+layout(push_constant) uniform Push {
+    CORTAOMainPassParameters params;
+    vec4 lin;   // xy: CORTAO's depthScale and depthOffset (the stored depth to the inverse of the distance), z: the sky's
+                // depth, w: the screen's share of the packed buffer's width
+    float pad_y;   // and of its height (the buffer is padded to a multiple of 128, vk_cortao.c images)
+} pc;
+
+cortao_uint cortao_samplePackedData(cortao_float2 texCoords, cortao_float mipmap) {
+    return textureLod(packed_tex, texCoords * vec2(pc.lin.w, pc.pad_y), mipmap).r;
+}
+
+cortao_half3 cortao_loadNormal(cortao_int2 pixelCoords) { return texelFetch(normal_tex, pixelCoords, 0).xyz; }
+
+// The pixel's state across the hooks (each invocation's own).
+float g_base_mip;   // CORTAO's baseMipBias: the mip its outermost sample reads (main)
+vec3 g_centre;      // the pixel's view-space place, pushed out along its normal as CORTAO samples from it
+uint g_seen;        // the rays an occluder already blocked
+vec3 g_sum;         // the light gathered, each occluder's times its weight
+
+void cortao_debugCenterPixel(cortao_float3 position, cortao_float3 normal, cortao_float radius) {
+    g_centre = position, g_seen = 0u, g_sum = vec3(0.0);
+}
+
+void cortao_debugCulledOccluder(cortao_uint index, cortao_float3 occluderPosition) {}
+
+// An occluder that passed CORTAO's tests: occluderPosition is its view-space place (the pixel's plus CORTAO's offset to
+// the sample), rayBits the rays it blocks. Its light comes in through the rays no earlier sample blocked.
+void cortao_debugPassedOccluder(cortao_uint index, cortao_float3 occluderPosition, cortao_float3 occluderNormal,
+                                cortao_float occluderRadius, cortao_uint rayBits) {
+    uint fresh = rayBits & ~g_seen;
+    g_seen |= rayBits;
+    if (fresh == 0u) return;
+    // The coordinates CORTAO sampled the occluder at (its truncated projection), and its mip for sample index
+    vec4 pp = pc.params.projectionParams;
+    vec2 uv = vec2(cb_project1(occluderPosition.x, occluderPosition.z, pp.x, pp.z),
+                   cb_project1(occluderPosition.y, occluderPosition.z, pp.y, pp.w));
+    float mip = g_base_mip + cb_sample_mip(index, CB_U(CORTAO_SAMPLE_COUNT));
+    // its light, at the same texel of the pyramid (same size, mips and sampler as the packed buffer), and its normal
+    vec3 light = textureLod(pyramid_tex, uv * vec2(pc.lin.w, pc.pad_y), mip).rgb;
+    vec3 n_occ = cortao_decodeNormal(cortao_samplePackedData(uv, mip));
+    g_sum += light * cb_weight(fresh, n_occ, normalize(occluderPosition - g_centre));
+}
+
+void cortao_writeResult(cortao_int2 pixelCoords, cortao_half occlusion, cortao_half3 bentNormal,
+                        cortao_half3x3 tangentSpaceTransform, cortao_uint rayBits) {
+    imageStore(ao_out, pixelCoords, vec4(occlusion, 0.0, 0.0, 0.0));
+    // each of the rays carries an equal share of the light the pixel receives (cb_weight)
+    imageStore(bounce_out, pixelCoords, vec4(g_sum / float(CORTAO_RAY_COUNT), 1.0));
+}
+
+// The workgroup's 256 threads walk their 16x16 tile in Morton order, as cortao_main.comp does.
+uvec2 deinterleave(uint index) {
+    uvec2 p = uvec2(index, index) >> uvec2(0, 1);
+    p &= 0x5555u;
+    p = (p ^ (p >> 1u)) & 0x3333u;
+    p = (p ^ (p >> 2u)) & 0x0f0fu;
+    p = (p ^ (p >> 4u)) & 0x00ffu;
+    return p;
+}
+
+void main() {
+    uvec2 pixelCoords = gl_WorkGroupID.xy * gl_WorkGroupSize.xy + deinterleave(gl_LocalInvocationIndex);
+    CORTAOMainPassParameters params = pc.params;
+    cortao_uint2 resolution = cortao_getResolution(params.packedResolution);              // CORTAO's
+    if (pixelCoords.x >= resolution.x || pixelCoords.y >= resolution.y) return;            // CORTAO's
+    cortao_float2 texCoords = (cortao_float2(pixelCoords) + 0.5) / cortao_float2(resolution);   // CORTAO's
+    cortao_float linearDepth = cortao_unpackDepth(cortao_samplePackedData(texCoords, 0.0));     // CORTAO's
+    if (linearDepth == 0.0) {   // the sky: CORTAO writes no occlusion there, and no light comes back
+        imageStore(bounce_out, ivec2(pixelCoords), vec4(0.0));
+        return;
+    }
+    cortao_float3 viewPosition = cortao_unproject(params.unprojectParams, texCoords, linearDepth);   // CORTAO's
+    cortao_float clampedRadius =                                                                     // CORTAO's
+        min(params.radius, linearDepth * params.maxApparentCircleRadiusCoefficient);
+    cortao_float inverseCircleDistance =                                                             // CORTAO's
+        cortao_inverseSqrt(linearDepth*linearDepth - clampedRadius*clampedRadius);
+    cortao_float apparentCircleRadius = clampedRadius * inverseCircleDistance;                       // CORTAO's
+    cortao_float3 viewDirection = -normalize(viewPosition);                                          // CORTAO's
+    cortao_float stretchMultiplier = cortao_inverseSqrt(viewDirection.z);                            // CORTAO's
+    g_base_mip = log2(apparentCircleRadius * stretchMultiplier) + params.mipBias;   // CORTAO's baseMipBias
+    cortao_mainPass(pixelCoords, params);
+}

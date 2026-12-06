@@ -7,7 +7,8 @@
 // is mostly direct and already shadowed by the game, so there the occlusion is applied by half (AO_SUNLIT_KEEP).
 // Mode 1 of the bounce light ("fit", AO_BOUNCE) lifts the occlusion per colour channel by the multi-bounce fit of
 // cortao_bounce.glsl, at the albedo guessed from the lit pixel's hue (ssfx_albedo.glsl): creases keep the tint of
-// their surroundings. Mode 0 is CORTAO's composite untouched.
+// their surroundings. Mode 2 ("traced") adds the light gathered from the occluders (cortao_gi_main.comp) times that
+// albedo, as the visibility bitmask's composite does (vbgi_composite.comp). Mode 0 is CORTAO's composite untouched.
 #extension GL_GOOGLE_include_directive : require
 #include "ssfx_albedo.glsl"
 #include "cortao_bounce.glsl"
@@ -16,32 +17,60 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(binding = 0) uniform sampler2D ao_tex;                    // this frame's averaged occlusion (nearest; 1 on the sky)
 layout(binding = 1) uniform sampler2D mask_tex;                  // the sun-shadow mask (nearest): r and g, the sun's light
 layout(binding = 2, r11f_g11f_b10f) uniform image2D scene;      // the lit picture, darkened in place
+layout(binding = 3) uniform sampler2D bounce_tex;   // mode 2: the bounce light (nearest; rgb, 0 on the sky); modes 0
+                                                     // and 1 bind the occlusion here and leave it unread
 
 layout(push_constant) uniform Push {
-    vec4 p;   // xy: size, z: strength (0..1), w: debug (1: the picture is the occlusion in grey)
+    vec4 p;   // xy: size, z: strength (0..1), w: debug (1: the picture is the occlusion in grey, 2: the bounce light,
+              // mode 2 only)
     vec4 q;   // x: how much of the occlusion a fully sunlit pixel keeps off (0..1), y: the bounce mode (0 off, 1 fit,
               // 2 traced), z: the bounce's strength (GI_STRENGTH / 100)
 } pc;
+
+// The occlusion's strength at c: by half where the sun lights the pixel.
+float strength(ivec2 c) {
+    vec4 m = texelFetch(mask_tex, c, 0);
+    float sunlit = min(m.r, m.g);
+    return pc.p.z * (1.0 - pc.q.x * sunlit);
+}
 
 void main() {
     ivec2 c = ivec2(gl_GlobalInvocationID.xy);
     if (c.x >= int(pc.p.x) || c.y >= int(pc.p.y)) return;
     float ao = texelFetch(ao_tex, c, 0).r;
-    bool fit = pc.q.y > 0.5 && pc.q.y < 1.5;
-    vec4 v = imageLoad(scene, c);
-    vec3 lifted = vec3(ao);   // the occlusion per channel: ao itself, or lifted by the fit
-    if (fit) {
-        vec3 rho = ssfx_albedo(v.rgb);
-        lifted = vec3(cb_lift(ao, rho.r, pc.q.z), cb_lift(ao, rho.g, pc.q.z), cb_lift(ao, rho.b, pc.q.z));
+    if (pc.q.y > 1.5) {   // traced: a fully open pixel can still receive light, so no early return
+        vec3 b = texelFetch(bounce_tex, c, 0).rgb;
+        if (pc.p.w > 1.5) {
+            imageStore(scene, c, vec4(b, 1.0));
+            return;
+        }
+        if (pc.p.w > 0.5) {
+            imageStore(scene, c, vec4(vec3(ao * 0.5), 1.0));
+            return;
+        }
+        vec4 v = imageLoad(scene, c);
+        float k = mix(1.0, ao, strength(c));
+        imageStore(scene, c, vec4(v.rgb * k + ssfx_albedo(v.rgb) * b * pc.q.z, v.a));
+        return;
     }
+    bool fit = pc.q.y > 0.5;
     if (pc.p.w > 0.5) {
-        imageStore(scene, c, vec4((fit ? lifted : vec3(ao)) * 0.5, 1.0));
+        vec3 shown = vec3(ao);
+        if (fit) {
+            vec3 rho = ssfx_albedo(imageLoad(scene, c).rgb);
+            shown = vec3(cb_lift(ao, rho.r, pc.q.z), cb_lift(ao, rho.g, pc.q.z), cb_lift(ao, rho.b, pc.q.z));
+        }
+        imageStore(scene, c, vec4(shown * 0.5, 1.0));
         return;
     }
     if (ao >= 0.999) return;
-    vec4 m = texelFetch(mask_tex, c, 0);
-    float sunlit = min(m.r, m.g);
-    float s = pc.p.z * (1.0 - pc.q.x * sunlit);
-    vec3 k = fit ? mix(vec3(1.0), lifted, s) : vec3(mix(1.0, ao, s));
+    float s = strength(c);
+    vec4 v = imageLoad(scene, c);
+    vec3 k = vec3(mix(1.0, ao, s));   // the picture's factor per channel: from ao itself, or from ao lifted by the fit
+    if (fit) {
+        vec3 rho = ssfx_albedo(v.rgb);
+        vec3 lifted = vec3(cb_lift(ao, rho.r, pc.q.z), cb_lift(ao, rho.g, pc.q.z), cb_lift(ao, rho.b, pc.q.z));
+        k = mix(vec3(1.0), lifted, s);
+    }
     imageStore(scene, c, vec4(v.rgb * k, v.a));
 }

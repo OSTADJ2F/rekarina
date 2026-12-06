@@ -1,0 +1,64 @@
+#version 450
+// CORTAO ambient occlusion for OoT (runtime/vk_cortao.c), the traced bounce light's source (AO_BOUNCE=traced): this
+// frame's lit picture, as the game's opaque lighting left it (before the fog), in a mip pyramid the size of CORTAO's
+// packed buffer, so that the traced main pass (cortao_gi_main.comp) reads an occluder's light at the very texel and mip
+// it read that occluder's distance and normal from. Prefiltered colour pyramids of this kind are what the screen-space
+// global illumination of Unity's HDRP and the screen traces of Lumen read.
+//   - Mip 0: the lit picture inside the screen, a texel that is not a finite number taken as black (vbgi_finite); the
+//     padding and the sky are black.
+//   - Mip L (1-7): the average of the four texels of mip L-1 whose distance (the packed buffer's mip L-1) is within
+//     10 % of the packed mip L texel's, so that a near surface does not take the colour of one far behind it, as
+//     vbgi_light.comp keeps it. The packed mip L texel is one of its four children (CORTAOPrepass.h cortao_prepass
+//     writes each pixel's word down the mips from one child of four), so at least one always matches. Black where mip
+//     L is the sky.
+// One dispatch per mip, each reading the one before (vk_cortao.c traced_passes). The texels are not weighted by how
+// much of each falls inside the screen: the padding is sky, and a texel's sky children do not count.
+#extension GL_GOOGLE_include_directive : require
+
+#define CORTAO_GLSL 1
+#include "cortao/CORTAOBase.h"
+#include "vbgi_bits.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(binding = 0, r11f_g11f_b10f) uniform readonly image2D scene;   // the lit picture
+layout(binding = 1) uniform usampler2D packed_tex;    // the packed buffer, all mips (read with texelFetch)
+layout(binding = 2) uniform sampler2D pyramid_tex;    // the pyramid, all mips (mip level - 1 read)
+layout(binding = 3, rgba16f) uniform writeonly image2D level_out;   // the pyramid's mip level
+
+layout(push_constant) uniform Push {
+    uint level;    // the mip written
+    uint pad;
+    vec2 screen;   // the screen's size (the lit picture's); the pyramid is the packed buffer's, padded to 128
+} pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(level_out);
+    if (p.x >= size.x || p.y >= size.y) return;
+    int L = int(pc.level);
+    float d = cortao_unpackDepth(texelFetch(packed_tex, p, L).r);
+    if (d == 0.0) {   // the sky (the padding is written as sky too)
+        imageStore(level_out, p, vec4(0.0));
+        return;
+    }
+    if (L == 0) {
+        if (any(greaterThanEqual(p, ivec2(pc.screen)))) {
+            imageStore(level_out, p, vec4(0.0));
+            return;
+        }
+        vec3 v = imageLoad(scene, p).rgb;
+        imageStore(level_out, p, vec4(vbgi_finite(v.r), vbgi_finite(v.g), vbgi_finite(v.b), 1.0));
+        return;
+    }
+    vec3 sum = vec3(0.0);
+    float n = 0.0;
+    for (int k = 0; k < 4; k++) {
+        ivec2 q = p * 2 + ivec2(k & 1, k >> 1);
+        float dq = cortao_unpackDepth(texelFetch(packed_tex, q, L - 1).r);
+        if (dq == 0.0 || abs(dq - d) > 0.1 * d) continue;
+        sum += texelFetch(pyramid_tex, q, L - 1).rgb;
+        n += 1.0;
+    }
+    imageStore(level_out, p, vec4(n > 0.0 ? sum / n : vec3(0.0), 1.0));
+}
