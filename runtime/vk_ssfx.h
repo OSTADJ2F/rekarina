@@ -46,7 +46,7 @@ typedef struct {
     const SsfxSettings *set;
 } SsfxFrame;
 
-// CORTAO (vk_cortao.c). _mask makes the frame's term (1) or not (0); _composite darkens the lit picture with it.
+// CORTAO (vk_cortao.c). _mask makes the frame's term (1) or not (0; in traced it returns 1 after only CORTAO's prepass, the term is made at the composite's moment); _composite darkens the lit picture with it.
 int vk_cortao_mask(VkExec *ex, const SsfxFrame *f);
 void vk_cortao_composite(VkExec *ex, const SsfxFrame *f, const VkExecTarget *lit);
 void vk_cortao_drop(void);      // its images, once the GPU is past them (another method was chosen)

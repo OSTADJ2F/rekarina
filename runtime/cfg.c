@@ -349,7 +349,7 @@ static const CfgMeta metas[] = {
     {"SHADOW_RANGE", "100", "50..400", RESTART}, {"CONTACT_SHADOWS", "0", "0|1", LIVE},
     {"CONTACT_STRENGTH", "70", "0..100", LIVE}, {"CONTACT_LENGTH", "100", "25..300", LIVE},
     // vk_ssfx.c: ambient occlusion on or off, its method (vk_cortao.c or vk_vbgi.c, one at a time), strength and
-    // radius, and the visibility bitmask's bounce light, all applied at once
+    // radius, its bounce light (CORTAO's, AO_BOUNCE, or the visibility bitmask's) and strength, all applied at once
     {"AO", "0", "0|1", LIVE}, {"AO_METHOD", "cortao", "cortao|vbgi", LIVE}, {"AO_BOUNCE", "off", "off|fit|traced", LIVE}, {"AO_STRENGTH", "100", "0..100", LIVE},
     {"AO_RADIUS", "100", "25..400", LIVE}, {"GI_STRENGTH", "100", "0..200", LIVE},
 #else

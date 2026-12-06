@@ -248,7 +248,7 @@
 # OoT: screen-space ambient occlusion: darkens creases, corners and the ground under things where light is blocked,
 # for every light of the scene (the sky's, the lamps', the sun's by half). 1 on, 0 off, with ao_strength in percent
 # (0 to 100, default 100) and ao_radius in centimetres (25 to 400, default 100: how far away an occluder still counts).
-# ao_method picks one of two, never both: cortao (the default: occlusion only, at the screen's full size) or vbgi (a
+# ao_method picks one of two, never both: cortao (the default: at the screen's full size, the occlusion and, with ao_bounce, a bounce light) or vbgi (a
 # visibility bitmask at half the size: the occlusion and the light bounced off nearby surfaces, tinted by their colour,
 # with gi_strength in percent, 0 to 200, default 100; it costs more). ao_bounce adds a bounce light to cortao only: off
 # (the default), fit (almost free: the surface's colour kept in the creases) or traced (the colour of nearby lit
