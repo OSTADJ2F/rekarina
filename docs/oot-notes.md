@@ -5008,8 +5008,9 @@ first bounce and the rest. With `off`, CORTAO's passes, their moments and their 
   pyramids that the screen-space GI of Unity's HDRP and Lumen's screen traces read. The occlusion and the bounce come
   from one loop and the same ray bits, so they agree.
 
-The main pass of `traced` needs this frame's lit picture, so at the mask's moment (`vk_cortao_mask`) only the prepass
-runs; the rest runs at the composite's moment (`vk_cortao_composite`, `traced_passes`):
+The main pass of `traced` needs this frame's lit picture, so at the mask's moment (`runtime/vk_cortao.c`
+`vk_cortao_mask`) only the prepass runs; the rest runs at the composite's moment (`runtime/vk_cortao.c`
+`vk_cortao_composite`, `traced_passes`):
 
 1. `cortao_radiance.comp`: an RGBA16F pyramid the size of the packed buffer, 8 mips, one dispatch a mip. Mip 0 is the
    lit picture inside the screen (a texel that is not a finite number taken as 0; the padding and the sky are 0); mip L
@@ -5025,14 +5026,20 @@ runs; the rest runs at the composite's moment (`vk_cortao_composite`, `traced_pa
 4. `vbgi_denoise.comp` twice at the scene's size, at tap spacing 1 then 2 (edge-avoiding à-trous, Dammertz et al.
    2010), the normals' view as its geometry. Its outlier weight (`vbgi_bits.glsl` `vbgi_outlier_weight`) is what keeps
    a torch or a glint from sparkling.
-5. `vbgi_temporal.comp`, weight 0.9 (`AO_BOUNCE_HIST_WEIGHT`), the history blended only when it is last frame's.
+5. `vbgi_temporal.comp`, weight 0.9 (`runtime/vk_cortao.c` `AO_BOUNCE_HIST_WEIGHT`), the history blended only when it
+   is last frame's.
 6. `cortao_composite.comp`: the lit picture times the occlusion, plus the averaged bounce times the guessed albedo times
    `gi_strength`. `REKARINA_AO_DEBUG=2` shows the bounce alone in `traced`; in `off` and `fit` it shows the occlusion,
    as debug 1 does.
 
-Leaving `traced`, or turning CORTAO off in it, drops the bounce's images (`vk_cortao_drop_bounce`, from
-`vk_ssfx_settings`), and the log says "CORTAO traced bounce light: its images dropped"; entering `traced` makes them
-afresh, with no history ("CORTAO traced bounce light at WxH"). The occlusion keeps its own history. The images only
+Leaving `traced`, or turning CORTAO off in it, drops the bounce's images (`runtime/vk_cortao.c`
+`vk_cortao_drop_bounce`, from `runtime/vk_ssfx.c` `vk_ssfx_settings`), and the log says "CORTAO traced bounce light:
+its images dropped"; entering `traced` makes them afresh, with no history ("CORTAO traced bounce light at WxH"). The
+same drop line comes in two more ways: a switch from `traced` to the visibility bitmask drops all of CORTAO's images
+(`runtime/vk_ssfx.c` `drop_method`, `runtime/vk_cortao.c` `vk_cortao_drop`), and a size change in `traced` drops them
+and makes them again at the new size (`runtime/vk_cortao.c` `images`), so it logs a drop followed by a making while
+staying in `traced`. A drop is logged only for a whole set that was made, so a making that fails part way (retried
+each frame, its "skipped" line logged once) logs no drops. The occlusion keeps its own history. The images only
 `traced` makes (the pyramid, and four RGBA16F images at the scene's size: the raw bounce, the denoise's intermediate,
 two histories) take 55 MB at 1494x840 (DLSS Balanced at 1440p), 72 MB at 1707x960 (Quality), 160 MB at a native 1440p
 and 355 MB at a native 4K.
@@ -5077,25 +5084,31 @@ later improves them all.
   - `off` unchanged: the occlusion read back with `REKARINA_AO_DUMP` at the 600th frame of the same load differs from
     the build before this work by as much as two runs of one build differ from each other (mean difference per pixel
     0.042 both, the means within 0.001; less where the game's own term shows the scene did not change). `traced`'s
-    occlusion against `off`'s, and `fit`'s, are within the same noise. The visibility bitmask's debug 2 view at night
-    matched the build before within 1 % in every region.
-  - The lit picture read back before and after the composite on one frame (a local build): the output matches the
-    formula on every pixel in `off`, `fit` and `traced` within the picture format's rounding (median 0.5-0.7 %). In
+    occlusion against `off`'s is within the same noise. `fit`'s occlusion was not read back: it is `off`'s by
+    construction, as `fit` changes only the composite. The visibility bitmask's debug 2 view at night matched the build
+    before within 1 % in every region.
+  - The lit picture read back before and after the composite on one frame (a local build), against the formula
+    recomputed per pixel from the read-back inputs (the picture format rounds at 1.6-3 %): the median relative error
+    is 0.5-0.7 % in every mode. The 99th percentile is 2.3 % for `fit`'s debug view and 2.5 % for `traced`, but
+    4.7-6.3 % for `off` and `fit` as played. The suspected cause, not verified: in those two the game's mask (its
+    sunlit share halves the strength) is read back at the mask's moment, earlier in the frame than the composite reads
+    it, while in `traced` the read-back is taken at the composite's moment and the debug view does not use the mask. In
     `fit`'s debug view the few grey pixels (ρ 0.4) with an occlusion of 0.5 show 0.63-0.65 (the fit: 0.64), green-hued
     surfaces are lifted most in green, and with `fit` no pixel ends brighter than the game drew it.
   - `traced`'s debug view: warm light on the sunlit ground and black in the unlit tunnel and the shade; no halo around
     the hero's outline; no bright strip at the right edge (the last pixels are a little darker, as off-screen occluders
     are missing); no ghost of the village after the warps; the bounce follows the surfaces through 1.5-s camera turns
-    (480x270 shots every third frame). At night beside a torch-lit wall, 46 frames in a row: the bounce there hardly
-    moves (0.06 of 255 a frame), and the final picture flickers no more than with `off`.
+    (480x270 shots every third frame). At night beside a torch-lit wall, the camera still, 46 frames in a row: the
+    bounce there hardly moves (0.06 of 255 a frame), and the final picture flickers no more than with `off`.
   - Switching live (`REKARINA_MENU_TEST_SET`): `traced` to `off`, `fit`, the visibility bitmask and `REKARINA_AO=0`,
-    and back, each leaving logged one drop and each entry one making; the frames around each switch show the new mode
-    at once, with no stale bounce and no frame without a composite. The strength corners: `gi_strength` 0 turns the
+    and back, each leaving logged one drop and each entry one making (in one of the runs, two DLSS mode changes in
+    `traced` each added a drop and a making, as above); the frames around each switch show the new mode at once, with
+    no stale bounce and no frame without a composite. The strength corners: `gi_strength` 0 turns the
     bounce off (logged without it); debug 2 with 0 keeps `traced`; `ao_strength` 0 with `traced` keeps the bounce
     alone; `ao_strength` 0 and `fit` turns CORTAO off. A DLSS mode change in `traced` logs both "CORTAO ambient
     occlusion at" and "CORTAO traced bounce light at" with the new size, and it keeps working.
-  - The game's pause menu, the settings menu and a load in `traced`: the first frames after each show this frame's
-    bounce, no stale composite.
+  - The game's pause menu, the settings menu and a warp (a scene load) in `traced`: the first frames after each show
+    this frame's bounce, no stale composite. A load from the title screen was not reached: the runs start in the save.
   - No Vulkan error and no lost device in any run. The validation layer could not be run: the Khronos layer is not
     installed on this machine.
 - Still open:
@@ -5104,7 +5117,7 @@ later improves them all.
   - The fit's colour comes from the hue-only guess above.
   - Frames without a mask (loads, menus) do not count as a gap for the screen-space histories, so a history can blend
     across a load. This predates the bounce light and is to be fixed separately.
-  - A DLSS mode change leaves one or two frames with no AO composite at all, in every mode: the scene's picture is
+  - A DLSS mode change leaves one to four frames with no AO composite at all, in every mode: the scene's picture is
     taken from the frame before, which had the old size. This also predates the bounce light.
   - Validation, synchronization validation included, on a machine with the layer; a full-size look at the bounce in
     motion; the default, to be revisited with these costs.
