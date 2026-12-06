@@ -23,8 +23,10 @@
 //   b. cortao_gi_main.comp: CORTAO's main pass (2) through its debug hooks, the occlusion as cortao_main.comp writes it
 //      and the light its occluders send back (RGBA16F at the mask's size);
 //   c. the filter (3) and the apply (4) of the occlusion, unchanged;
-// and the composite adds the bounce times the surface colour guessed from the pixel's hue (REKARINA_AO_DEBUG=2: the
-// picture is the bounce light).
+//   d. the visibility bitmask's denoise (vbgi_denoise.comp) twice, at tap spacing 1 then 2, and its temporal average
+//      (vbgi_temporal.comp), on the raw bounce light;
+// and the composite adds the averaged bounce times the surface colour guessed from the pixel's hue
+// (REKARINA_AO_DEBUG=2: the picture is the bounce light).
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,6 +44,8 @@
 #include "cortao_main_spv.h"
 #include "cortao_prepass_spv.h"
 #include "cortao_radiance_spv.h"
+#include "vbgi_denoise_spv.h"
+#include "vbgi_temporal_spv.h"
 
 #ifdef GAME_OOT
 
@@ -58,7 +62,7 @@
 #define AO_FILTER_DEPTH 512.0f
 #define AO_FILTER_NORMAL 128.0f
 
-enum { P_PREPASS, P_MAIN, P_FILTER, P_APPLY, P_COMPOSITE, P_RADIANCE, P_GI_MAIN, P_COUNT };
+enum { P_PREPASS, P_MAIN, P_FILTER, P_APPLY, P_COMPOSITE, P_RADIANCE, P_GI_MAIN, P_BDENOISE, P_BTEMPORAL, P_COUNT };
 
 typedef struct {   // cortao/CORTAOPrepass.h CORTAOPrepassParameters, then the glue's own
     uint32_t packed_resolution;
@@ -90,10 +94,12 @@ typedef struct {   // cortao/CORTAOFilterPass.h CORTAOFilterPassParameters
 typedef struct { float m[16], p[4], opt[4]; } ApplyPush;   // cortao_apply.comp
 typedef struct { float p[4], q[4]; } CompositePush;          // cortao_composite.comp
 typedef struct { uint32_t level, pad; float screen[2]; } RadiancePush;   // cortao_radiance.comp
+typedef struct { float size[4]; } SizePush;                                // vbgi_denoise.comp: w, h, tap spacing
+typedef struct { float m[16], p[4], opt[4]; } TemporalPush;                // vbgi_temporal.comp
 
 static struct {
     int ready;       // the pipelines: 0 not made, 1 made, -1 failed
-    int traced_ready;   // the traced bounce light's (P_RADIANCE, P_GI_MAIN), likewise; made when it first runs
+    int traced_ready;   // the traced bounce light's (P_RADIANCE .. P_BTEMPORAL), likewise; made when it first runs
     SsfxPass pass[P_COUNT];
     VkFormat ao_format;   // R8_UNORM where the device stores into it, else R32_SFLOAT
     uint32_t w, h;        // the images' size
@@ -106,11 +112,15 @@ static struct {
     int made;   // the history image that holds this frame's term
     uint64_t hist_frame;   // the SsfxFrame.frame of the last apply: the frame whose term the history holds
     // REKARINA_AO_BOUNCE=traced only (bounce_images): the radiance pyramid, the packed buffer's size and mips with a
-    // storage view per mip, and the raw bounce light at the mask's size
-    VkImage pyr, bounce;
-    VmaAllocation pyr_mem, bounce_mem;
-    VkImageView pyr_all, pyr_mip[AO_MIPS], bounce_view;
+    // storage view per mip, the raw bounce light at the mask's size, the denoise's intermediate (btmp) and the bounce's
+    // two histories (bhist; the averaged bounce light the composite reads)
+    VkImage pyr, bounce, btmp, bhist[2];
+    VmaAllocation pyr_mem, bounce_mem, btmp_mem, bhist_mem[2];
+    VkImageView pyr_all, pyr_mip[AO_MIPS], bounce_view, btmp_view, bhist_view[2];
     int bounce_fresh;
+    int bcur, bhist_ok;    // bhist: the one this frame writes; 1 when the other holds an averaged bounce
+    int bmade;             // the bhist image that holds this frame's averaged bounce light
+    uint64_t bhist_frame;  // the SsfxFrame.frame of the last bounce temporal pass
     uint64_t pending;   // SsfxFrame.frame + 1 of a traced mask whose main pass waits for the composite (0: none)
     uint64_t ran;
     int told_on, told_images, told_scene, told_composite, told_bounce;
@@ -125,7 +135,8 @@ static struct {
 // ---- REKARINA_AO_DUMP=<n> (a test tool): at the n-th frame the passes run, the mask's red (the game's own half-size
 // occlusion, which its lighting gives the sun alone) and our averaged term are copied out; 30 frames later, when the GPU
 // is long past them, they are written as grey PNGs into REKARINA_SHOTS_DIR (else the working folder): ao_mask_red.png
-// and ao_term.png.
+// and ao_term.png. The copy is made where the term is (filter_apply): at the mask's moment, and with
+// REKARINA_AO_BOUNCE=traced at the composite's, so the n-th frame is the n-th that got as far as its composite.
 static void dump_copy(VkCommandBuffer cb, VkImage img, uint32_t level, uint32_t layer, VkDeviceSize off) {
     VkBufferImageCopy r = {.bufferOffset = off, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1},
                            .imageExtent = {A.dump_w, A.dump_h, 1}};
@@ -214,12 +225,20 @@ static int traced_pipelines(void) {
     A.traced_ready = -1;
     static const VkDescriptorSetLayoutBinding rad[] = {BIND(0, STORAGE_IMAGE, 1), BIND(1, COMBINED_IMAGE_SAMPLER, 1),
                                                        BIND(2, COMBINED_IMAGE_SAMPLER, 1), BIND(3, STORAGE_IMAGE, 1)};
+    static const VkDescriptorSetLayoutBinding two[] = {BIND(0, COMBINED_IMAGE_SAMPLER, 1),
+                                                       BIND(1, COMBINED_IMAGE_SAMPLER, 1), BIND(2, STORAGE_IMAGE, 1)};
+    static const VkDescriptorSetLayoutBinding three[] = {BIND(0, COMBINED_IMAGE_SAMPLER, 1),
+                                                         BIND(1, COMBINED_IMAGE_SAMPLER, 1),
+                                                         BIND(2, COMBINED_IMAGE_SAMPLER, 1), BIND(3, STORAGE_IMAGE, 1)};
     static const VkDescriptorSetLayoutBinding gim[] = {BIND(0, COMBINED_IMAGE_SAMPLER, 1),
                                                        BIND(1, COMBINED_IMAGE_SAMPLER, 1), BIND(2, STORAGE_IMAGE, 1),
                                                        BIND(3, COMBINED_IMAGE_SAMPLER, 1), BIND(4, STORAGE_IMAGE, 1)};
     if (!ssfx_make_pass(&A.pass[P_RADIANCE], rad, 4, sizeof(RadiancePush), cortao_radiance_spv,
                         sizeof cortao_radiance_spv) ||
-        !ssfx_make_pass(&A.pass[P_GI_MAIN], gim, 5, sizeof(MainPush), cortao_gi_main_spv, sizeof cortao_gi_main_spv)) {
+        !ssfx_make_pass(&A.pass[P_GI_MAIN], gim, 5, sizeof(MainPush), cortao_gi_main_spv, sizeof cortao_gi_main_spv) ||
+        !ssfx_make_pass(&A.pass[P_BDENOISE], two, 3, sizeof(SizePush), vbgi_denoise_spv, sizeof vbgi_denoise_spv) ||
+        !ssfx_make_pass(&A.pass[P_BTEMPORAL], three, 4, sizeof(TemporalPush), vbgi_temporal_spv,
+                        sizeof vbgi_temporal_spv)) {
         rt_log("vk: CORTAO's traced bounce light off: its pipelines could not be created");
         return 0;
     }
@@ -232,8 +251,15 @@ static void drop_bounce(int now) {
     for (int i = 0; i < AO_MIPS; i++) ssfx_drop_view(now, &A.pyr_mip[i]);
     ssfx_drop_image(now, &A.pyr, &A.pyr_mem, &A.pyr_all);
     ssfx_drop_image(now, &A.bounce, &A.bounce_mem, &A.bounce_view);
-    A.pending = 0;
+    ssfx_drop_image(now, &A.btmp, &A.btmp_mem, &A.btmp_view);
+    for (int i = 0; i < 2; i++) ssfx_drop_image(now, &A.bhist[i], &A.bhist_mem[i], &A.bhist_view[i]);
+    A.pending = 0, A.bhist_ok = 0, A.bounce_fresh = 0;
 }
+
+// The bounce left traced (vk_ssfx.c vk_ssfx_settings, the replay thread, before the frame is recorded): its images go
+// once the GPU is past them, even when the same change turns CORTAO off so that vk_cortao_mask no longer runs. Entering
+// traced makes them afresh, with no bounce history (bounce_images).
+void vk_cortao_drop_bounce(void) { drop_bounce(0); }
 
 // The images and their views go once the GPU is past them, or at once (now: the device is idle, at its release).
 static void drop_images(int now) {
@@ -276,14 +302,18 @@ fail:
 }
 
 // The traced bounce light's images, for the w x h mask that images() made the rest for: the radiance pyramid (the
-// packed buffer's size and mips, a storage view per mip) and the raw bounce light. images() drops them with the rest
-// when the size changes, vk_cortao_mask when the bounce leaves traced.
+// packed buffer's size and mips, a storage view per mip), the raw bounce light, the denoise's intermediate and the two
+// histories. images() drops them with the rest when the size changes, vk_cortao_drop_bounce when the bounce leaves
+// traced. Made afresh, they hold no bounce history (bhist_ok 0).
 static int bounce_images(uint32_t w, uint32_t h) {
     if (A.pyr) return 1;
     const VkCtx *c = vk_ctx();
     const VkFormat f = VK_FORMAT_R16G16B16A16_SFLOAT;
     if (!ssfx_make_image(f, A.pw, A.ph, AO_MIPS, &A.pyr, &A.pyr_mem, &A.pyr_all) ||
-        !ssfx_make_image(f, w, h, 1, &A.bounce, &A.bounce_mem, &A.bounce_view))
+        !ssfx_make_image(f, w, h, 1, &A.bounce, &A.bounce_mem, &A.bounce_view) ||
+        !ssfx_make_image(f, w, h, 1, &A.btmp, &A.btmp_mem, &A.btmp_view) ||
+        !ssfx_make_image(f, w, h, 1, &A.bhist[0], &A.bhist_mem[0], &A.bhist_view[0]) ||
+        !ssfx_make_image(f, w, h, 1, &A.bhist[1], &A.bhist_mem[1], &A.bhist_view[1]))
         goto fail;
     for (uint32_t i = 0; i < AO_MIPS; i++) {
         VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = A.pyr,
@@ -291,7 +321,7 @@ static int bounce_images(uint32_t w, uint32_t h) {
                                     .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, i, 1, 0, 1}};
         if (vkCreateImageView(c->device, &vi, NULL, &A.pyr_mip[i]) != VK_SUCCESS) goto fail;
     }
-    A.bounce_fresh = 1;
+    A.bounce_fresh = 1, A.bhist_ok = 0, A.bcur = 0;
     rt_log("vk: CORTAO traced bounce light at %ux%u, radiance pyramid %ux%u", w, h, A.pw, A.ph);
     return 1;
 fail:
@@ -373,7 +403,6 @@ static void filter_apply(VkExec *ex, const SsfxFrame *f) {
 int vk_cortao_mask(VkExec *ex, const SsfxFrame *f) {
     if (!pipelines() || !images(f->w, f->h)) return 0;
     int traced = f->set->bounce == SSFX_BOUNCE_TRACED;
-    if (!traced && A.pyr) drop_bounce(0);   // the bounce left traced: its images go once the GPU is past them
     // without its pipelines or images (each logged once), this frame runs as off
     if (traced && (!traced_pipelines() || !bounce_images(f->w, f->h))) traced = 0;
     const char *d = cfg_get("REKARINA_AO_DUMP");
@@ -382,10 +411,12 @@ int vk_cortao_mask(VkExec *ex, const SsfxFrame *f) {
     const SsfxCamera *cam = &f->cam;
     PrepassPush pp = {A.pw | A.ph << 16, cam->depth_scale, cam->depth_offset, f->seed, AO_MIPS, {0},
                       {(float)w, (float)h, 0, 0}};
-    if (!A.told_on++)
+    if (!A.told_on) {
+        A.told_on = 1;
         rt_log("vk: CORTAO ambient occlusion on a %ux%u mask: projection %.4f %.4f, off-centre %.5f %.5f, depth to "
                "1/distance %g d + %g, sky at %.0f", w, h, cam->proj_x, cam->proj_y, cam->off_x, cam->off_y,
                cam->depth_scale, cam->depth_offset, cam->sky);
+    }
 
     VkCommandBuffer cb = ex->cb;
     if (A.fresh) {
@@ -393,8 +424,8 @@ int vk_cortao_mask(VkExec *ex, const SsfxFrame *f) {
         ssfx_first_layouts(cb, imgs, 5), A.fresh = 0;
     }
     if (A.bounce_fresh) {
-        VkImage imgs[2] = {A.pyr, A.bounce};
-        ssfx_first_layouts(cb, imgs, 2), A.bounce_fresh = 0;
+        VkImage imgs[5] = {A.pyr, A.bounce, A.btmp, A.bhist[0], A.bhist[1]};
+        ssfx_first_layouts(cb, imgs, 5), A.bounce_fresh = 0;
     }
     VkDescriptorImageInfo zi = {f->near_clamp, f->zview, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo n0r = {f->near_clamp, f->normal_view, VK_IMAGE_LAYOUT_GENERAL};
@@ -422,6 +453,52 @@ int vk_cortao_mask(VkExec *ex, const SsfxFrame *f) {
     ex->recorded += 5;
     filter_apply(ex, f);
     return 1;
+}
+
+// The raw bounce light (A.bounce) smoothed over space and time with the visibility bitmask's passes
+// (runtime/vk_vbgi.c records the same two): vbgi_denoise.comp twice, raw -> btmp at tap spacing 1, then btmp -> raw at
+// 2 (edge-avoiding a-trous, Dammertz et al. 2010: the second pass reaches twice as far with the same 25 taps), then
+// vbgi_temporal.comp, raw and last frame's bhist -> this frame's bhist (A.bmade), which the composite reads. The
+// geometry of both is the normals' view (distance in w, 0 on the sky), the layout vk_vbgi.c's half-size one has.
+static void bounce_filter(VkExec *ex, const SsfxFrame *f) {
+    const uint32_t w = f->w, h = f->h;
+    const SsfxCamera *cam = &f->cam;
+    VkCommandBuffer cb = ex->cb;
+    VkDescriptorImageInfo geo = {f->near_clamp, f->normal_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo raw_r = {f->near_clamp, A.bounce_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo raw_w = {VK_NULL_HANDLE, A.bounce_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo tmp_r = {f->near_clamp, A.btmp_view, VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo tmp_w = {VK_NULL_HANDLE, A.btmp_view, VK_IMAGE_LAYOUT_GENERAL};
+
+    // raw -> btmp at spacing 1, then btmp -> raw at spacing 2; the barrier between them also orders the second pass's
+    // writes of raw after the first one's reads of it
+    VkWriteDescriptorSet d1[3] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &raw_r), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &geo),
+                                  WRITE(2, STORAGE_IMAGE, 1, &tmp_w)};
+    SizePush dp = {{(float)w, (float)h, 1, 0}};
+    ssfx_push(cb, &A.pass[P_BDENOISE], 3, d1, &dp, sizeof dp);
+    vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
+    ssfx_barrier(cb);
+    VkWriteDescriptorSet d2[3] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &tmp_r), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &geo),
+                                  WRITE(2, STORAGE_IMAGE, 1, &raw_w)};
+    dp.size[2] = 2;
+    ssfx_push(cb, &A.pass[P_BDENOISE], 3, d2, &dp, sizeof dp);
+    vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
+    ssfx_barrier(cb);
+
+    int o = A.bcur, hp = o ^ 1;   // write bhist[o], read last frame's bhist[hp]
+    VkDescriptorImageInfo hi = {f->lin_clamp, A.bhist_view[hp], VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo ho = {VK_NULL_HANDLE, A.bhist_view[o], VK_IMAGE_LAYOUT_GENERAL};
+    VkWriteDescriptorSet d3[4] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &raw_r), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &hi),
+                                  WRITE(2, COMBINED_IMAGE_SAMPLER, 1, &geo), WRITE(3, STORAGE_IMAGE, 1, &ho)};
+    const int hist = vbgi_history_ok(f->have_reproj, A.bhist_ok, A.bhist_frame, f->frame);
+    TemporalPush tp = {{0}, {(float)w, (float)h, AO_HIST_WEIGHT, hist ? 1.0f : 0.0f},
+                       {cam->depth_scale, cam->depth_offset, f->minus_w ? 1.0f : 0.0f, 0}};
+    if (f->have_reproj) memcpy(tp.m, f->reproj, sizeof tp.m);
+    ssfx_push(cb, &A.pass[P_BTEMPORAL], 4, d3, &tp, sizeof tp);
+    vkCmdDispatch(cb, (w + 7) / 8, (h + 7) / 8, 1);
+    ssfx_barrier(cb);   // the composite reads the averaged bounce light
+    ex->recorded += 12;
+    A.bcur = hp, A.bhist_ok = 1, A.bmade = o, A.bhist_frame = f->frame;
 }
 
 // The bounce traced, at the composite's moment, once the lit picture (sv, storable) is done: the passes this frame's
@@ -457,6 +534,7 @@ static void traced_passes(VkExec *ex, const SsfxFrame *f, VkImageView sv) {
     ssfx_barrier(cb);
     ex->recorded += AO_MIPS * 4 + 4;
     filter_apply(ex, f);
+    bounce_filter(ex, f);
 }
 
 // vk_ssfx.c vk_ssfx_pass_begin: this frame's averaged term darkens the lit picture (lit) before the pass that draws
@@ -483,9 +561,9 @@ void vk_cortao_composite(VkExec *ex, const SsfxFrame *f, const VkExecTarget *lit
     VkDescriptorImageInfo ai = {f->near_clamp, A.hist_view[A.made], VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo mi = {f->near_clamp, mv, VK_IMAGE_LAYOUT_GENERAL};
     VkDescriptorImageInfo si = {VK_NULL_HANDLE, sv, VK_IMAGE_LAYOUT_GENERAL};
-    // the bounce light: the raw one as the traced main pass left it; without it the term again, which the mode leaves
+    // the bounce light: the averaged one (bounce_filter); without it the term again, which the mode leaves
     // unread
-    VkDescriptorImageInfo bi = {f->near_clamp, traced ? A.bounce_view : A.hist_view[A.made], VK_IMAGE_LAYOUT_GENERAL};
+    VkDescriptorImageInfo bi = {f->near_clamp, traced ? A.bhist_view[A.bmade] : A.hist_view[A.made], VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet wr[4] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &ai), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &mi),
                                   WRITE(2, STORAGE_IMAGE, 1, &si), WRITE(3, COMBINED_IMAGE_SAMPLER, 1, &bi)};
     // The bounce mode as this frame ran (0 off, 1 fit, 2 traced: only when its passes ran); the bounce light alone
@@ -516,5 +594,6 @@ void vk_cortao_release(void) {
 int vk_cortao_mask(VkExec *ex, const SsfxFrame *f) { (void)ex, (void)f; return 0; }
 void vk_cortao_composite(VkExec *ex, const SsfxFrame *f, const VkExecTarget *lit) { (void)ex, (void)f, (void)lit; }
 void vk_cortao_drop(void) {}
+void vk_cortao_drop_bounce(void) {}
 void vk_cortao_release(void) {}
 #endif

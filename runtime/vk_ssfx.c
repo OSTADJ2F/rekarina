@@ -197,6 +197,8 @@ void vk_ssfx_settings(void) {
         drop_method(o.method);   // its images and history: the next frame starts the new method afresh
         S.prev_ok = 0, S.made_frame = 0;
     }
+    if (!first && o.bounce == SSFX_BOUNCE_TRACED && n.bounce != SSFX_BOUNCE_TRACED)
+        vk_cortao_drop_bounce();   // even when this change turns CORTAO off, so that its mask pass no longer runs
     if (first || n.on != o.on || n.method != o.method || n.debug != o.debug ||
         n.bounce != o.bounce)
         rt_log("vk: ambient occlusion %s%s%s%s", n.on ? "on, " : "off", n.on ? method_name(n.method) : "",

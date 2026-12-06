@@ -14,11 +14,15 @@ layout(binding = 1) uniform sampler2D geo_tex;     // the half-size geometry (ne
 layout(binding = 2, rgba16f) uniform writeonly image2D denoise_out;
 
 layout(push_constant) uniform Push {
-    vec4 size;   // xy: the half size
+    vec4 size;   // xy: the image's size, z: the taps' spacing in pixels (0 or 1: 1)
 } pc;
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy), size = ivec2(pc.size.xy);
+    // The taps' spacing: the visibility bitmask pushes 0 (adjacent taps); CORTAO's traced bounce light runs the pass a
+    // second time at 2, the edge-avoiding a-trous spacing (Dammertz et al. 2010), to reach twice as far for the same
+    // 25 taps.
+    int step = max(int(pc.size.z), 1);
     if (p.x >= size.x || p.y >= size.y) return;
     vec4 g = texelFetch(geo_tex, p, 0), c = texelFetch(trace_tex, p, 0);
     if (g.w <= 0.0) {
@@ -29,7 +33,7 @@ void main() {
     float wt[25];
     float wsum = 0.0, lsum = 0.0;
     for (int k = 0; k < 25; k++) {   // the taps' weights by distance and normal, and the patch's mean luminance
-        ivec2 q = p + ivec2(k % 5 - 2, k / 5 - 2);
+        ivec2 q = p + ivec2(k % 5 - 2, k / 5 - 2) * step;
         wt[k] = 0.0;
         if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
         vec4 gs = texelFetch(geo_tex, q, 0);
@@ -43,7 +47,7 @@ void main() {
     float a = 0.0, wr = 0.0;
     for (int k = 0; k < 25; k++) {
         if (wt[k] <= 0.0) continue;
-        vec4 s = texelFetch(trace_tex, p + ivec2(k % 5 - 2, k / 5 - 2), 0);
+        vec4 s = texelFetch(trace_tex, p + ivec2(k % 5 - 2, k / 5 - 2) * step, 0);
         float w = wt[k] * vbgi_outlier_weight(dot(s.rgb, LUM), mean);
         rgb += s.rgb * w, wr += w;
         a += s.a * wt[k];

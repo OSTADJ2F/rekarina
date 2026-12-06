@@ -50,6 +50,7 @@ typedef struct {
 int vk_cortao_mask(VkExec *ex, const SsfxFrame *f);
 void vk_cortao_composite(VkExec *ex, const SsfxFrame *f, const VkExecTarget *lit);
 void vk_cortao_drop(void);      // its images, once the GPU is past them (another method was chosen)
+void vk_cortao_drop_bounce(void);   // its traced bounce light's images, once the GPU is past them (the bounce left traced)
 void vk_cortao_release(void);   // everything, at once (the device goes away)
 
 // The visibility bitmask (vk_vbgi.c): _mask makes the half-size geometry, _composite traces against this frame's lit
