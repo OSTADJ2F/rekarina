@@ -130,6 +130,7 @@ static struct {
     VmaAllocation pyr_mem, bounce_mem, btmp_mem, bhist_mem[2];
     VkImageView pyr_all, pyr_mip[AO_MIPS], bounce_view, btmp_view, bhist_view[2];
     int bounce_fresh;
+    int bounce_made;       // 1 from a whole set's making (bounce_images) to its drop (drop_bounce), which it logs
     int bcur, bhist_ok;    // bhist: the one this frame writes; 1 when the other holds an averaged bounce
     int bmade;             // the bhist image that holds this frame's averaged bounce light
     uint64_t bhist_frame;  // the SsfxFrame.frame of the last bounce temporal pass
@@ -258,16 +259,17 @@ static int traced_pipelines(void) {
 }
 
 // The traced bounce light's images go once the GPU is past them, or at once (now); a main pass left for the
-// composite cannot run without them. Logged when there were images, so that a run's log shows each drop beside the
-// "traced bounce light at" line of each making (bounce_images).
+// composite cannot run without them. Logged only when a whole set was made, so that a run's log pairs each drop with
+// the "traced bounce light at" line of its making (bounce_images); a making that fails part way, retried each frame,
+// logs nothing here.
 static void drop_bounce(int now) {
-    if (A.pyr) rt_log("vk: CORTAO traced bounce light: its images dropped");
+    if (A.bounce_made) rt_log("vk: CORTAO traced bounce light: its images dropped");
     for (int i = 0; i < AO_MIPS; i++) ssfx_drop_view(now, &A.pyr_mip[i]);
     ssfx_drop_image(now, &A.pyr, &A.pyr_mem, &A.pyr_all);
     ssfx_drop_image(now, &A.bounce, &A.bounce_mem, &A.bounce_view);
     ssfx_drop_image(now, &A.btmp, &A.btmp_mem, &A.btmp_view);
     for (int i = 0; i < 2; i++) ssfx_drop_image(now, &A.bhist[i], &A.bhist_mem[i], &A.bhist_view[i]);
-    A.pending = 0, A.bhist_ok = 0, A.bounce_fresh = 0;
+    A.pending = 0, A.bhist_ok = 0, A.bounce_fresh = 0, A.bounce_made = 0;
 }
 
 // The bounce left traced, or CORTAO went off while it was (vk_ssfx.c vk_ssfx_settings, which runs at every pass end,
@@ -337,7 +339,7 @@ static int bounce_images(uint32_t w, uint32_t h) {
                                     .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, i, 1, 0, 1}};
         if (vkCreateImageView(c->device, &vi, NULL, &A.pyr_mip[i]) != VK_SUCCESS) goto fail;
     }
-    A.bounce_fresh = 1, A.bhist_ok = 0, A.bcur = 0;
+    A.bounce_fresh = 1, A.bounce_made = 1, A.bhist_ok = 0, A.bcur = 0;
     rt_log("vk: CORTAO traced bounce light at %ux%u, radiance pyramid %ux%u", w, h, A.pw, A.ph);
     return 1;
 fail:
