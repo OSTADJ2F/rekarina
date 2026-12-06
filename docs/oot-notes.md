@@ -5115,8 +5115,9 @@ later improves them all.
   - Leaving `traced` between a frame's mask and its composite leaves that frame without a CORTAO composite (a
     one-frame pop on a menu change). The test hook's changes land between frames, so the runs did not show it.
   - The fit's colour comes from the hue-only guess above.
-  - Frames without a mask (loads, menus) do not count as a gap for the screen-space histories, so a history can blend
-    across a load. This predates the bounce light and is to be fixed separately.
+  - Fixed since: frames without a mask (loads, menus) did not count as a gap for the screen-space histories, so a
+    history could blend across a load. `runtime/vk_ssfx.c` `vk_ssfx_mask` now numbers the frames by the present, so a
+    present without the mask leaves a gap (`runtime/vk_ssfx_pure.h` `vbgi_history_ok`). Not yet checked in the game.
   - A DLSS mode change leaves one to four frames with no AO composite at all, in every mode: the scene's picture is
     taken from the frame before, which had the old size. This also predates the bounce light.
   - Validation, synchronization validation included, on a machine with the layer; a full-size look at the bounce in
