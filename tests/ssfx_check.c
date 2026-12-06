@@ -1,5 +1,6 @@
-// runtime/vk_ssfx_pure.h: the ambient occlusion settings as they apply, the camera's projection taken apart, and the
-// half size of the visibility bitmask's images. Prints each failed check and exits 1 on any.
+// runtime/vk_ssfx_pure.h: the ambient occlusion settings as they apply, the camera's projection taken apart, the half
+// size of the visibility bitmask's images, and when a history is last frame's. Prints each failed check and exits 1 on
+// any.
 //   clang -O1 -Iruntime tests/ssfx_check.c -o build/ssfx_check.exe && build/ssfx_check.exe
 #include <stdio.h>
 
@@ -108,6 +109,21 @@ static void history_fresh(void) {
     CHECK(!vbgi_history_ok(1, 0, 41, 42));
 }
 
+// The frames number the presents (runtime/vk_ssfx.c vk_ssfx_mask), and a present without the mask (a load, a
+// full-screen menu, the ambient occlusion off) leaves the reprojection as it was: the gap in the numbers alone keeps
+// the history from before it out. Presents 1-3 make the mask, 4-6 do not, 7 and 8 do.
+static void history_gap(void) {
+    static const int masked[9] = {0, 1, 1, 1, 0, 0, 0, 1, 1};
+    static const int blended[9] = {0, 0, 1, 1, 0, 0, 0, 0, 1};
+    int have_reproj = 0, hist_ok = 0;
+    uint64_t hist_frame = 0;
+    for (uint64_t p = 1; p < 9; p++) {
+        if (!masked[p]) continue;
+        CHECK(vbgi_history_ok(have_reproj, hist_ok, hist_frame, p) == blended[p]);
+        have_reproj = 1, hist_ok = 1, hist_frame = p;
+    }
+}
+
 static void half_sizes(void) {
     CHECK(vbgi_half(1494) == 747), CHECK(vbgi_half(963) == 482), CHECK(vbgi_half(1) == 1);
 }
@@ -121,6 +137,7 @@ int main(void) {
     resolve_clamps();
     half_sizes();
     history_fresh();
+    history_gap();
     if (!fails) printf("ssfx_check: all passed\n");
     return fails != 0;
 }

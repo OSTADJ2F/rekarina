@@ -100,9 +100,11 @@ static inline int ssfx_camera(const float *rows, int minus_w, SsfxCamera *o) {
 // The visibility bitmask's images are half the scene's size, rounded up (runtime/vk_vbgi.c).
 static inline uint32_t vbgi_half(uint32_t n) { return (n + 1) / 2; }
 
-// The visibility bitmask's history holds last frame's term only when its composite ran on the frame before: a frame
-// that made the mask but found no lit picture (after a pause, a menu or a load) moves the reprojection on but not the
-// history. frame and hist_frame count the frames that made the mask (SsfxFrame.frame).
+// A history holds last frame's term only when it was made on the present before: a frame that made the mask but found
+// no lit picture moves the reprojection on but not the history, and a present without the mask at all (a load, a
+// full-screen menu, the ambient occlusion off) moves neither. frame and hist_frame number the presents
+// (SsfxFrame.frame), so either leaves a gap. Every history uses it: the visibility bitmask's (runtime/vk_vbgi.c
+// vk_vbgi_composite), CORTAO's occlusion and its traced bounce light (runtime/vk_cortao.c filter_apply, bounce_filter).
 static inline int vbgi_history_ok(int have_reproj, int hist_ok, uint64_t hist_frame, uint64_t frame) {
     return have_reproj && hist_ok && hist_frame + 1 == frame;
 }

@@ -153,7 +153,6 @@ static struct {
     double prev_vp[16];
     int prev_ok;
     uint32_t seed;
-    uint64_t index;
     SsfxFrame frame;   // this frame's, for the composite
     // the composite's moment (vk_ssfx_pass_begin): the present the term was made for, the scene depth and the mask it
     // was made with, and the lit picture once its passes were seen
@@ -325,7 +324,11 @@ void vk_ssfx_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *dept
     f->have_reproj = reprojection(rows, f->reproj);
     f->zview = zv, f->normal_view = S.nrm_view[0];
     f->near_clamp = S.near_clamp, f->lin_clamp = S.lin_clamp, f->near_border = S.near_border;
-    f->seed = S.seed, f->frame = S.index++, f->mask = *mask, f->set = &S.set;
+    // The present the frame is made for, which vk_maskfilter.c vk_maskfilter_pass_end gives the mask at most once: a
+    // present without it (a load, a full-screen menu, the ambient occlusion off) leaves a gap in the numbers, and no
+    // history from before the gap is blended (vk_ssfx_pure.h vbgi_history_ok).
+    f->frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1;
+    f->seed = S.seed, f->mask = *mask, f->set = &S.set;
 
     VkCommandBuffer cb = ex->cb;
     if (S.fresh) ssfx_first_layouts(cb, S.nrm, 2), S.fresh = 0;
@@ -361,7 +364,7 @@ void vk_ssfx_mask(VkExec *ex, const VkExecTarget *mask, const VkExecTarget *dept
     int made = S.set.method == SSFX_VBGI ? vk_vbgi_mask(ex, f) : vk_cortao_mask(ex, f);
     vk_exec_draw_new_cb();   // the game's bound compute pipeline and descriptors were replaced: bind them again
     if (made) {
-        S.made_frame = __atomic_load_n(&gfx_counters.frames, __ATOMIC_RELAXED) + 1;
+        S.made_frame = f->frame;
         S.zimg = depth->img;
     }
 }

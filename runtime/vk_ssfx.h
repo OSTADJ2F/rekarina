@@ -41,7 +41,7 @@ typedef struct {
     VkImageView normal_view;   // RGBA16F at the scene's size: xyz the view-space normal (smoothed), w the distance (0 sky)
     VkSampler near_clamp, lin_clamp, near_border;
     uint32_t seed;          // a new random seed each frame
-    uint64_t frame;         // the frame's index
+    uint64_t frame;         // the present it is made for (gfx_counters.frames + 1); a present without the mask skips one
     VkExecTarget mask;      // the sun-shadow mask
     const SsfxSettings *set;
 } SsfxFrame;
