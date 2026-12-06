@@ -4982,3 +4982,129 @@ the game's). It also changes the sun's light alone, so shade, torch-lit and indo
 - Checked in the game (the forest's tunnel, the debug view `REKARINA_CONTACT_DEBUG=1`, 100 % against 40 %): more shade
   in the grass and under the bushes at 100 %, no streaks or speckle added. That spot had no rock in the sun to show the
   larger case; the camera and the fog also differ between the two runs, so the comparison is by eye.
+
+## 2026-12-05: CORTAO's bounce light (`REKARINA_AO_BOUNCE`)
+
+CORTAO only darkens; the visibility bitmask also brings back one bounce of light. `REKARINA_AO_BOUNCE` gives CORTAO a
+bounce light of its own: `off` (the default, by the maintainer's decision), `fit` or `traced`, live, read by CORTAO
+alone (the visibility bitmask ignores it). `gi_strength` (0-200 %, default 100) sets the strength of either mode, as it
+sets the visibility bitmask's. The two modes are never stacked: both stand for the light the occluding surfaces send
+back, so together they would count the first bounce twice, and the fit, linear in the albedo, cannot be split into a
+first bounce and the rest. With `off`, CORTAO's passes, their moments and their output are the ones described above.
+
+- `fit` is the multi-bounce fit of GTAO: Jimenez, Wu, Pesce and Jarabo, *Practical Real-Time Strategies for Accurate
+  Indirect Occlusion* (2016). Light that bounces between the surfaces around a crease lifts the occlusion the more, the
+  brighter they are; the paper fits the lift as a cubic in the occlusion with coefficients linear in the albedo ρ. Per
+  colour channel, ρ that channel of the guessed albedo (below): fitted = max(ao, ((ao a + b) ao + c) ao), with
+  a = 2.0404 ρ - 0.3324, b = -4.7951 ρ + 0.6417, c = 2.7552 ρ + 0.6903; the occlusion becomes
+  clamp(ao + gi (fitted - ao), ao, 1), and the strength and the sunlit halving apply to it as before. It lives in
+  `cortao_composite.comp` alone (`runtime/shaders/cortao_bounce.glsl` `cb_fit`, `cb_lift`); the passes and their
+  moments are `off`'s. No light comes from the neighbouring surfaces: a crease keeps a little of its own tint.
+- `traced` is one bounce of this frame's lit picture, gathered from CORTAO's own occluders. That is screen-space
+  directional occlusion (Ritschel, Grosch and Seidel, *Approximating Dynamic Global Illumination in Image Space*, I3D
+  2009): the occluders are lit patches that send their light back. An occluder's light arrives only through the rays it
+  is the first to block, the rule of the visibility bitmask (Therrien, Levesque and Gilet, arXiv 2301.11376) applied to
+  CORTAO's 16 rays, and it is read from a depth-aware mip pyramid of the lit picture, like the prefiltered colour
+  pyramids that the screen-space GI of Unity's HDRP and Lumen's screen traces read. The occlusion and the bounce come
+  from one loop and the same ray bits, so they agree.
+
+The main pass of `traced` needs this frame's lit picture, so at the mask's moment (`vk_cortao_mask`) only the prepass
+runs; the rest runs at the composite's moment (`vk_cortao_composite`, `traced_passes`):
+
+1. `cortao_radiance.comp`: an RGBA16F pyramid the size of the packed buffer, 8 mips, one dispatch a mip. Mip 0 is the
+   lit picture inside the screen (a texel that is not a finite number taken as 0; the padding and the sky are 0); mip L
+   averages the texels of mip L-1 whose distance is within 10 % of the packed mip L texel's, so that a near surface does
+   not take the colour of one far behind it.
+2. `cortao_gi_main.comp`: CORTAO's main pass (`cortao/CORTAOMainPass.h`, unchanged) with its debug hooks
+   (`CORTAO_DEBUG_HOOKS 1`), which report each occluder that passes CORTAO's tests with the rays it blocks. The
+   occlusion is written as `cortao_main.comp` writes it. Each occluder's fresh rays (blocked by no earlier sample) times
+   its light, read at the texel and mip CORTAO read the occluder from, times how much its face turns toward the pixel,
+   are summed, and the sum over 16 is the bounce: CORTAO spreads its rays by the cosine, so each carries an equal share
+   and no cosine of the pixel's own is taken.
+3. CORTAO's filter and apply of the occlusion, unchanged, at this moment.
+4. `vbgi_denoise.comp` twice at the scene's size, at tap spacing 1 then 2 (edge-avoiding à-trous, Dammertz et al.
+   2010), the normals' view as its geometry. Its outlier weight (`vbgi_bits.glsl` `vbgi_outlier_weight`) is what keeps
+   a torch or a glint from sparkling.
+5. `vbgi_temporal.comp`, weight 0.9 (`AO_BOUNCE_HIST_WEIGHT`), the history blended only when it is last frame's.
+6. `cortao_composite.comp`: the lit picture times the occlusion, plus the averaged bounce times the guessed albedo times
+   `gi_strength`. `REKARINA_AO_DEBUG=2` shows the bounce alone in `traced`; in `off` and `fit` it shows the occlusion,
+   as debug 1 does.
+
+Leaving `traced`, or turning CORTAO off in it, drops the bounce's images (`vk_cortao_drop_bounce`, from
+`vk_ssfx_settings`), and the log says "CORTAO traced bounce light: its images dropped"; entering `traced` makes them
+afresh, with no history ("CORTAO traced bounce light at WxH"). The occlusion keeps its own history. The images only
+`traced` makes (the pyramid, and four RGBA16F images at the scene's size: the raw bounce, the denoise's intermediate,
+two histories) take 55 MB at 1494x840 (DLSS Balanced at 1440p), 72 MB at 1707x960 (Quality), 160 MB at a native 1440p
+and 355 MB at a native 4K.
+
+The surface's colour. A forward renderer keeps no albedo apart from its light, so all three bounce paths (the
+visibility bitmask's, `fit` and `traced`) take it from `runtime/shaders/ssfx_albedo.glsl` `ssfx_albedo`: the lit
+pixel's colour divided by its own luminance, at a mean albedo of 0.4. It knows the hue and not the brightness, so a dark
+and a bright surface of one hue get the same albedo (only below a luminance of 1e-4 does it fade to black): too strong
+on very dark surfaces, too weak on bright ones. The maintainer kept one guess for the three, so that a better guess
+later improves them all.
+
+- Settings: under the method, when it is CORTAO, the Screen tab shows "Bounce light" (Off, Approximate, Traced); the
+  bounce strength slider shows for the visibility bitmask, or for CORTAO with `fit` or `traced`. An unknown value runs
+  `off` and is logged once. `rekarina.ini.example` has a commented `ao_bounce`.
+- Copied code: `cortao_gi_main.comp` repeats the setup lines of `cortao_mainPass`'s perspective branch (CORTAO keeps the
+  pixel's base mip local, and the hook needs it). They keep CORTAO's attribution, and the shader is in CORTAO's row of
+  `THIRD_PARTY_NOTICES.md`. `tools/build_shaders.py` `check_cortao_copy` fails the shader build when one of those lines
+  no longer occurs in `cortao/CORTAOMainPass.h`; it cannot see a line that CORTAO adds, so on any CORTAO update, check
+  the copied lines against `CORTAOMainPass.h` again.
+- Measured (2026-12-05, RTX 4070 SUPER, driver 621.40, 2560x1440 with DLSS Balanced, so the scene at 1494x840, frame
+  generation off, the frame rate not capped, the day's clock held at 13:00 with `REKARINA_DAYTIME`; the forest's
+  entrance and the field at the drawbridge, reached by a warp, each run measured from 10 s after the arrival for 14 s).
+  GPU busy per frame (`REKARINA_TRACE=perf`, the submissions' timestamps) and the passes' own GPU time (timestamps
+  around them, a local build that was not committed):
+
+  | mode | forest: GPU busy | frame | AO passes | field: GPU busy | frame | AO passes |
+  |---|---|---|---|---|---|---|
+  | AO off | 8.06 ms | 8.71 ms | - | 12.93 ms | 13.69 ms | - |
+  | CORTAO, `off` | 8.52 ms | 9.10 ms | 0.47 ms | 13.22 ms | 13.99 ms | 0.33 ms |
+  | CORTAO, `fit` | 8.52 ms | 9.09 ms | 0.48 ms | 13.13 ms | 13.91 ms | 0.33 ms |
+  | CORTAO, `traced` | 9.06 ms | 9.64 ms | 1.03 ms | 13.82 ms | 14.59 ms | 0.78 ms |
+  | visibility bitmask | 8.62 ms | 9.21 ms | 0.53 ms | 13.52 ms | 14.26 ms | 0.41 ms |
+
+  The AO passes include the shared normals (0.18 ms in the forest, 0.13 ms in the field). `fit` costs what `off` costs
+  (its composite 0.019 ms against 0.018 ms); the two runs differ by up to 0.1 ms of GPU busy, which is the runs' noise.
+  `traced` in the forest: prepass 0.022, radiance pyramid 0.062, main pass with the bounce 0.219 (CORTAO's own 0.188),
+  filter and apply 0.058, the two denoise passes 0.212 and 0.183, temporal 0.061, composite 0.032 ms; the two
+  full-size denoise passes are 0.40 ms of the 0.56 ms that `traced` adds to `off` (0.32 of 0.45 ms in the field). At
+  1707x960 (DLSS Quality, the village): `off` 0.52 ms, `traced` 1.26 ms.
+- Checked in the game (2026-12-05, the same machine; the village at night, where the latest save starts, and at 13:00;
+  the forest and the field by warps; `REKARINA_HDR=0`):
+  - `off` unchanged: the occlusion read back with `REKARINA_AO_DUMP` at the 600th frame of the same load differs from
+    the build before this work by as much as two runs of one build differ from each other (mean difference per pixel
+    0.042 both, the means within 0.001; less where the game's own term shows the scene did not change). `traced`'s
+    occlusion against `off`'s, and `fit`'s, are within the same noise. The visibility bitmask's debug 2 view at night
+    matched the build before within 1 % in every region.
+  - The lit picture read back before and after the composite on one frame (a local build): the output matches the
+    formula on every pixel in `off`, `fit` and `traced` within the picture format's rounding (median 0.5-0.7 %). In
+    `fit`'s debug view the few grey pixels (ρ 0.4) with an occlusion of 0.5 show 0.63-0.65 (the fit: 0.64), green-hued
+    surfaces are lifted most in green, and with `fit` no pixel ends brighter than the game drew it.
+  - `traced`'s debug view: warm light on the sunlit ground and black in the unlit tunnel and the shade; no halo around
+    the hero's outline; no bright strip at the right edge (the last pixels are a little darker, as off-screen occluders
+    are missing); no ghost of the village after the warps; the bounce follows the surfaces through 1.5-s camera turns
+    (480x270 shots every third frame). At night beside a torch-lit wall, 46 frames in a row: the bounce there hardly
+    moves (0.06 of 255 a frame), and the final picture flickers no more than with `off`.
+  - Switching live (`REKARINA_MENU_TEST_SET`): `traced` to `off`, `fit`, the visibility bitmask and `REKARINA_AO=0`,
+    and back, each leaving logged one drop and each entry one making; the frames around each switch show the new mode
+    at once, with no stale bounce and no frame without a composite. The strength corners: `gi_strength` 0 turns the
+    bounce off (logged without it); debug 2 with 0 keeps `traced`; `ao_strength` 0 with `traced` keeps the bounce
+    alone; `ao_strength` 0 and `fit` turns CORTAO off. A DLSS mode change in `traced` logs both "CORTAO ambient
+    occlusion at" and "CORTAO traced bounce light at" with the new size, and it keeps working.
+  - The game's pause menu, the settings menu and a load in `traced`: the first frames after each show this frame's
+    bounce, no stale composite.
+  - No Vulkan error and no lost device in any run. The validation layer could not be run: the Khronos layer is not
+    installed on this machine.
+- Still open:
+  - Leaving `traced` between a frame's mask and its composite leaves that frame without a CORTAO composite (a
+    one-frame pop on a menu change). The test hook's changes land between frames, so the runs did not show it.
+  - The fit's colour comes from the hue-only guess above.
+  - Frames without a mask (loads, menus) do not count as a gap for the screen-space histories, so a history can blend
+    across a load. This predates the bounce light and is to be fixed separately.
+  - A DLSS mode change leaves one or two frames with no AO composite at all, in every mode: the scene's picture is
+    taken from the frame before, which had the old size. This also predates the bounce light.
+  - Validation, synchronization validation included, on a machine with the layer; a full-size look at the bounce in
+    motion; the default, to be revisited with these costs.
