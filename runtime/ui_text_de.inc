@@ -123,10 +123,10 @@
     [UI_MENU_GI_STRENGTH_DESC] = "Wie stark das indirekte Licht ist, in Prozent. Die Flächenfarbe wird aus dem Bild geschätzt, daher können sehr dunkle oder sehr helle Flächen zu viel oder zu wenig bekommen.",
     [UI_MENU_AO_METHOD_CORTAO] = "CORTAO",
     [UI_MENU_AO_BOUNCE] = "Indirektes Licht",
-    [UI_MENU_AO_BOUNCE_DESC] = "Aus: CORTAO dunkelt nur ab. Näherung: Ritzen behalten ein wenig von der Eigenfarbe der Fläche, fast ohne Kosten. Verfolgt: nahe beleuchtete Flächen werfen ihre Farbe auf ihre Umgebung, bei höheren Kosten. Wirkt sofort.",
+    [UI_MENU_AO_BOUNCE_DESC] = "Aus: CORTAO dunkelt nur ab. Näherung: Ritzen behalten ein wenig von der Eigenfarbe der Fläche, fast ohne Kosten. Strahlverfolgt: nahe beleuchtete Flächen werfen ihre Farbe auf ihre Umgebung, bei höheren Kosten. Wirkt sofort.",
     [UI_MENU_AO_BOUNCE_OFF] = "Aus",
     [UI_MENU_AO_BOUNCE_FIT] = "Näherung",
-    [UI_MENU_AO_BOUNCE_TRACED] = "Verfolgt",
+    [UI_MENU_AO_BOUNCE_TRACED] = "Strahlverfolgt",
     [UI_MENU_SHADOW_RANGE] = "Reichweite der Schattenstufen",
     [UI_MENU_SHADOW_RANGE_DESC] = "Schiebt die Stufen, an denen Schatten weicher werden (im Spiel 20, 40, 80 und 160 m), "
                                   "weiter weg. Verteilt die Shadow Map auf mehr Boden: Erhöhe dazu die Schattenauflösung. "

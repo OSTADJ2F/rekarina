@@ -1333,7 +1333,7 @@ static void tab_screen(float scale, const MenuTarget *target) {
                     opt_choice("REKARINA_AO_BOUNCE", UI_MENU_AO_BOUNCE, bounces, 3, UI_MENU_AO_BOUNCE_DESC);
                 }
                 opt_slider("REKARINA_AO_STRENGTH", UI_MENU_AO_STRENGTH, 10, 100, UI_MENU_AO_STRENGTH_DESC, 10, "%.0f %%");
-                if (vbgi || strcmp(cfg_value("REKARINA_AO_BOUNCE"), "off"))
+                if (vbgi || !strcmp(cfg_value("REKARINA_AO_BOUNCE"), "fit") || !strcmp(cfg_value("REKARINA_AO_BOUNCE"), "traced"))
                     opt_slider("REKARINA_GI_STRENGTH", UI_MENU_GI_STRENGTH, 0, 200, UI_MENU_GI_STRENGTH_DESC, 10,
                                "%.0f %%");
             }

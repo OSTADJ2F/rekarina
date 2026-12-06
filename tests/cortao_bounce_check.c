@@ -18,11 +18,9 @@ static float max_(float a, float b) { return a > b ? a : b; }
 #define bitCount(x) ((float)__builtin_popcount(x))
 #define CB_U(x) ((uint32_t)(x))
 #define CB_F(x) ((float)(x))
-#define const static const
 
 #include "shaders/cortao_bounce.glsl"
 
-#undef const
 static int fails;
 #define CHECK(c) ((c) ? (void)0 : (void)(printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c), fails++))
 #define NEAR(a, b) CHECK(fabsf((float)(a) - (float)(b)) < 1e-4f)

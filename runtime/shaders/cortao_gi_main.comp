@@ -61,6 +61,8 @@ void cortao_debugCulledOccluder(cortao_uint index, cortao_float3 occluderPositio
 
 // An occluder that passed CORTAO's tests: occluderPosition is its view-space place (the pixel's plus CORTAO's offset to
 // the sample), rayBits the rays it blocks. Its light comes in through the rays no earlier sample blocked.
+// CORTAO passes its offset `direction` (not a normal) as the hook's third argument (occluderNormal here), which is why
+// the occluder's normal is decoded from the packed buffer below instead.
 void cortao_debugPassedOccluder(cortao_uint index, cortao_float3 occluderPosition, cortao_float3 occluderNormal,
                                 cortao_float occluderRadius, cortao_uint rayBits) {
     uint fresh = rayBits & ~g_seen;
@@ -97,14 +99,19 @@ uvec2 deinterleave(uint index) {
 void main() {
     uvec2 pixelCoords = gl_WorkGroupID.xy * gl_WorkGroupSize.xy + deinterleave(gl_LocalInvocationIndex);
     CORTAOMainPassParameters params = pc.params;
+    // copied from cortao_mainPass: begin (tools/build_shaders.py checks these lines still occur in CORTAOMainPass.h)
     cortao_uint2 resolution = cortao_getResolution(params.packedResolution);              // CORTAO's
-    if (pixelCoords.x >= resolution.x || pixelCoords.y >= resolution.y) return;            // CORTAO's
+    // copied from cortao_mainPass: end
+    if (pixelCoords.x >= resolution.x || pixelCoords.y >= resolution.y) return;            // CORTAO's (braced there)
+    // copied from cortao_mainPass: begin
     cortao_float2 texCoords = (cortao_float2(pixelCoords) + 0.5) / cortao_float2(resolution);   // CORTAO's
     cortao_float linearDepth = cortao_unpackDepth(cortao_samplePackedData(texCoords, 0.0));     // CORTAO's
+    // copied from cortao_mainPass: end
     if (linearDepth == 0.0) {   // the sky: CORTAO writes no occlusion there, and no light comes back
         imageStore(bounce_out, ivec2(pixelCoords), vec4(0.0));
         return;
     }
+    // copied from cortao_mainPass: begin
     cortao_float3 viewPosition = cortao_unproject(params.unprojectParams, texCoords, linearDepth);   // CORTAO's
     cortao_float clampedRadius =                                                                     // CORTAO's
         min(params.radius, linearDepth * params.maxApparentCircleRadiusCoefficient);
@@ -113,6 +120,7 @@ void main() {
     cortao_float apparentCircleRadius = clampedRadius * inverseCircleDistance;                       // CORTAO's
     cortao_float3 viewDirection = -normalize(viewPosition);                                          // CORTAO's
     cortao_float stretchMultiplier = cortao_inverseSqrt(viewDirection.z);                            // CORTAO's
+    // copied from cortao_mainPass: end
     g_base_mip = log2(apparentCircleRadius * stretchMultiplier) + params.mipBias;   // CORTAO's baseMipBias
     cortao_mainPass(pixelCoords, params);
 }

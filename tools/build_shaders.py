@@ -78,11 +78,36 @@ def compile_one(src):
     print(f'{header_path(src).relative_to(ROOT)}: {len(words)} words')
 
 
+def check_cortao_copy(runtime):
+    """Every statement of the lines runtime/shaders/cortao_gi_main.comp copies from cortao_mainPass (between its
+    "copied from cortao_mainPass: begin" and "end" comments) must still occur in the vendored CORTAOMainPass.h, so that a
+    CORTAO update that changes them is noticed. Returns the statements that no longer occur."""
+    ws = lambda t: re.sub(r'\s+', ' ', t).strip()
+    no_comments = lambda t: re.sub(r'//[^\n]*', '', t)
+    vendored = ws(no_comments((runtime / 'shaders' / 'cortao' / 'CORTAOMainPass.h').read_text(encoding='utf-8')))
+    text = (runtime / 'shaders' / 'cortao_gi_main.comp').read_text(encoding='utf-8')
+    blocks = re.findall(r'copied from cortao_mainPass: begin[^\n]*\n(.*?)// copied from cortao_mainPass: end', text, re.S)
+    if not blocks:
+        return ['cortao_gi_main.comp: no "copied from cortao_mainPass" block']
+    missing = []
+    for block in blocks:
+        for stmt in ws(no_comments(block)).split(';'):
+            stmt = stmt.strip()
+            if stmt and stmt not in vendored:
+                missing.append(stmt + ';')
+    return missing
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--check', action='store_true', help='only report headers that do not match their source')
     ap.add_argument('--runtime', type=Path, default=ROOT / 'runtime')
     args = ap.parse_args()
+    lost = check_cortao_copy(args.runtime)
+    for stmt in lost:
+        print(f'cortao_gi_main.comp: copied line no longer in cortao/CORTAOMainPass.h: {stmt}')
+    if lost:
+        return 1
     if args.check:
         bad = stale(args.runtime)
         for s in bad:

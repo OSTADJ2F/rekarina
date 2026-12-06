@@ -51,6 +51,8 @@
 
 #define AO_MIPS 8           // the packed buffer's mips (the prepass writes up to eight; CORTAO samples them all)
 #define AO_HIST_WEIGHT 0.9f // the history's weight in the temporal average (CORTAO's noise moves every frame)
+#define AO_BOUNCE_HIST_WEIGHT 0.9f // the bounce light's history weight in its temporal pass (spec: 0.9; the same value as
+                                   // the occlusion's, kept apart so that tuning one leaves the other)
 #define AO_SUNLIT_KEEP 0.5f // the share of the occlusion a fully sunlit pixel is spared (its light is mostly the sun's,
                             // which the game's own shadows already shape)
 // CORTAO's tuning (CORTAOParameters.h CORTAOConfigurationParameters), its defaults
@@ -96,6 +98,16 @@ typedef struct { float p[4], q[4]; } CompositePush;          // cortao_composite
 typedef struct { uint32_t level, pad; float screen[2]; } RadiancePush;   // cortao_radiance.comp
 typedef struct { float size[4]; } SizePush;                                // vbgi_denoise.comp: w, h, tap spacing
 typedef struct { float m[16], p[4], opt[4]; } TemporalPush;                // vbgi_temporal.comp
+
+// The push blocks' sizes, as their shaders declare them (a drift would shift every field after it)
+_Static_assert(sizeof(PrepassPush) == 48, "cortao_prepass.comp Push");
+_Static_assert(sizeof(MainPush) == 112, "cortao_main.comp and cortao_gi_main.comp Push");
+_Static_assert(sizeof(FilterPush) == 32, "cortao_filter.comp Push");
+_Static_assert(sizeof(ApplyPush) == 96, "cortao_apply.comp Push");
+_Static_assert(sizeof(CompositePush) == 32, "cortao_composite.comp Push");
+_Static_assert(sizeof(RadiancePush) == 16, "cortao_radiance.comp Push");
+_Static_assert(sizeof(SizePush) == 16, "vbgi_denoise.comp Push");
+_Static_assert(sizeof(TemporalPush) == 96, "vbgi_temporal.comp Push");
 
 static struct {
     int ready;       // the pipelines: 0 not made, 1 made, -1 failed
@@ -256,9 +268,11 @@ static void drop_bounce(int now) {
     A.pending = 0, A.bhist_ok = 0, A.bounce_fresh = 0;
 }
 
-// The bounce left traced (vk_ssfx.c vk_ssfx_settings, the replay thread, before the frame is recorded): its images go
-// once the GPU is past them, even when the same change turns CORTAO off so that vk_cortao_mask no longer runs. Entering
-// traced makes them afresh, with no bounce history (bounce_images).
+// The bounce left traced, or CORTAO went off while it was (vk_ssfx.c vk_ssfx_settings, which runs at every pass end,
+// vk_maskfilter.c): its images go once the GPU is past them, so the drop is safe at any moment. A change between a
+// frame's mask and its composite clears A.pending: that frame gets no CORTAO composite and the next frame's occlusion
+// starts without history, a one-frame transient on a settings change. Entering traced makes the images afresh, with no
+// bounce history (bounce_images).
 void vk_cortao_drop_bounce(void) { drop_bounce(0); }
 
 // The images and their views go once the GPU is past them, or at once (now: the device is idle, at its release).
@@ -456,7 +470,7 @@ int vk_cortao_mask(VkExec *ex, const SsfxFrame *f) {
 }
 
 // The raw bounce light (A.bounce) smoothed over space and time with the visibility bitmask's passes
-// (runtime/vk_vbgi.c records the same two): vbgi_denoise.comp twice, raw -> btmp at tap spacing 1, then btmp -> raw at
+// (runtime/vk_vbgi.c vk_vbgi_composite records the same two): vbgi_denoise.comp twice, raw -> btmp at tap spacing 1, then btmp -> raw at
 // 2 (edge-avoiding a-trous, Dammertz et al. 2010: the second pass reaches twice as far with the same 25 taps), then
 // vbgi_temporal.comp, raw and last frame's bhist -> this frame's bhist (A.bmade), which the composite reads. The
 // geometry of both is the normals' view (distance in w, 0 on the sky), the layout vk_vbgi.c's half-size one has.
@@ -491,7 +505,7 @@ static void bounce_filter(VkExec *ex, const SsfxFrame *f) {
     VkWriteDescriptorSet d3[4] = {WRITE(0, COMBINED_IMAGE_SAMPLER, 1, &raw_r), WRITE(1, COMBINED_IMAGE_SAMPLER, 1, &hi),
                                   WRITE(2, COMBINED_IMAGE_SAMPLER, 1, &geo), WRITE(3, STORAGE_IMAGE, 1, &ho)};
     const int hist = vbgi_history_ok(f->have_reproj, A.bhist_ok, A.bhist_frame, f->frame);
-    TemporalPush tp = {{0}, {(float)w, (float)h, AO_HIST_WEIGHT, hist ? 1.0f : 0.0f},
+    TemporalPush tp = {{0}, {(float)w, (float)h, AO_BOUNCE_HIST_WEIGHT, hist ? 1.0f : 0.0f},
                        {cam->depth_scale, cam->depth_offset, f->minus_w ? 1.0f : 0.0f, 0}};
     if (f->have_reproj) memcpy(tp.m, f->reproj, sizeof tp.m);
     ssfx_push(cb, &A.pass[P_BTEMPORAL], 4, d3, &tp, sizeof tp);

@@ -82,6 +82,13 @@ static void resolve_bounce(void) {
     CHECK(resolve_b(1, "cortao", 100, 100, 0, 0, "fit").bounce == SSFX_BOUNCE_OFF);
     o = resolve_b(1, "cortao", 100, 100, 0, 2, "traced");
     CHECK(o.bounce == SSFX_BOUNCE_TRACED), CHECK(o.debug == 2);
+    o = resolve_b(1, "cortao", 100, 100, 100, 0, "off");
+    CHECK(o.bounce == SSFX_BOUNCE_OFF), CHECK(o.bad_bounce == 0);
+    o = resolve_b(1, "cortao", 100, 100, 100, 0, "");
+    CHECK(o.bounce == SSFX_BOUNCE_OFF), CHECK(o.bad_bounce == 0);
+    o = resolve_b(1, "cortao", 100, 100, 100, 2, "traced");
+    CHECK(o.bounce == SSFX_BOUNCE_TRACED), CHECK(o.debug == 2);
+    CHECK(resolve_b(1, "vbgi", 100, 100, 100, 0, "rtgi").bounce == SSFX_BOUNCE_OFF);
     CHECK(resolve_b(1, "cortao", 100, 100, 100, 2, "fit").debug == 1);
     CHECK(resolve_b(1, "cortao", 100, 100, 100, 2, NULL).debug == 1);
 }

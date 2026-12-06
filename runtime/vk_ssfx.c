@@ -1,7 +1,7 @@
 // OoT's screen-space ambient occlusion: what its two methods share, and the choice between them. REKARINA_AO switches
-// it on; REKARINA_AO_METHOD picks CORTAO (vk_cortao.c, occlusion only) or the visibility bitmask (vk_vbgi.c, occlusion
+// it on; REKARINA_AO_METHOD picks CORTAO (vk_cortao.c, the occlusion and, with REKARINA_AO_BOUNCE, a bounce light) or the visibility bitmask (vk_vbgi.c, occlusion
 // and one bounce of light); only the chosen one runs, and the one left frees its images. REKARINA_AO_STRENGTH and
-// REKARINA_AO_RADIUS apply to both, REKARINA_GI_STRENGTH to the bounce light; all apply at once.
+// REKARINA_AO_RADIUS apply to both, REKARINA_GI_STRENGTH to either method's bounce light; all apply at once.
 //
 // OoT draws forward, so there is no G-buffer and no ambient term to darken after the fact; the lighting shaders read
 // the sun-shadow mask for the sun's light alone (docs/oot-notes.md, "Where the mask's red goes"). So the term darkens
@@ -197,8 +197,9 @@ void vk_ssfx_settings(void) {
         drop_method(o.method);   // its images and history: the next frame starts the new method afresh
         S.prev_ok = 0, S.made_frame = 0;
     }
-    if (!first && o.bounce == SSFX_BOUNCE_TRACED && n.bounce != SSFX_BOUNCE_TRACED)
-        vk_cortao_drop_bounce();   // even when this change turns CORTAO off, so that its mask pass no longer runs
+    if (!first && o.on && o.bounce == SSFX_BOUNCE_TRACED && !(n.on && n.bounce == SSFX_BOUNCE_TRACED))
+        vk_cortao_drop_bounce();   // also when this change only turns CORTAO off (resolve keeps bounce = traced then):
+                                   // the images are not kept while it is off, and entering traced again makes them afresh
     if (first || n.on != o.on || n.method != o.method || n.debug != o.debug ||
         n.bounce != o.bounce)
         rt_log("vk: ambient occlusion %s%s%s%s", n.on ? "on, " : "off", n.on ? method_name(n.method) : "",
